@@ -81,7 +81,57 @@ import { environment } from '../../../environments/environment';
     .btn.primary { background: #0d9f6e; color: #fff; margin-top: 0.35rem; }
     .btn.ghost { background: #fff; border: 1px solid #e2e8f0; color: #0f172a; }
     .err { color: #e11d48; } .ok { color: #0d9f6e; }
-  `]
+  
+
+/* Phase 8 glass consistency */
+.page,.rs-page{max-width:960px}
+h1{font-weight:800!important;letter-spacing:-.02em}
+.subtitle,.sub,.muted{color:#64748b!important}
+.summary,.card,.match-card,.panel,.block,.form-card{
+  background:rgba(255,255,255,.88)!important;
+  backdrop-filter:blur(16px)!important;-webkit-backdrop-filter:blur(16px)!important;
+  border:1px solid rgba(255,255,255,.95)!important;
+  border-radius:18px!important;
+  box-shadow:0 12px 36px rgba(15,23,42,.08)!important;
+}
+.back,.btn.ghost{
+  display:inline-flex!important;align-items:center!important;min-height:42px!important;
+  padding:0 1rem!important;border-radius:999px!important;
+  background:rgba(255,255,255,.85)!important;border:1px solid rgba(15,23,42,.1)!important;
+  font-weight:700!important;text-decoration:none!important;color:#0f172a!important;
+}
+.btn.primary,button.primary,.accept,.btn-accept{
+  background:linear-gradient(180deg,#34d399,#12b76a)!important;color:#fff!important;
+  border:none!important;border-radius:999px!important;min-height:48px!important;
+  font-weight:800!important;box-shadow:0 8px 18px rgba(18,183,106,.35)!important;
+  width:100%;
+}
+.btn.danger,.reject,.btn-reject{
+  background:rgba(255,255,255,.9)!important;border:1px solid rgba(15,23,42,.1)!important;
+  color:#0f172a!important;border-radius:999px!important;min-height:44px!important;
+  font-weight:700!important;width:100%;
+}
+.actions{display:flex!important;flex-direction:column!important;gap:.5rem!important}
+.score,.badge{
+  display:inline-flex!important;align-items:center!important;min-height:28px!important;
+  padding:0 .7rem!important;border-radius:999px!important;font-weight:800!important;
+  background:rgba(18,183,106,.14)!important;color:#0d9f6e!important;font-size:.82rem!important;
+}
+.route-dot,.pin{
+  width:28px;height:28px;border-radius:50%;display:grid;place-items:center;
+  font-weight:800;font-size:.75rem;color:#fff;flex-shrink:0;
+}
+.route-dot.pickup,.pin.start{background:#12b76a}
+.route-dot.drop,.pin.end{background:#f04438}
+.inp,input,select,textarea{
+  min-height:46px!important;border-radius:14px!important;
+  border:1px solid rgba(15,23,42,.08)!important;background:rgba(255,255,255,.95)!important;
+}
+@media(max-width:700px){
+  .head{flex-direction:column!important;align-items:stretch!important}
+  .back{width:100%!important;justify-content:center!important}
+}
+`]
 })
 export class VehicleFormComponent implements OnInit {
   private http = inject(HttpClient);

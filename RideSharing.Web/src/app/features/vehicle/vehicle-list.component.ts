@@ -9,96 +9,106 @@ import { environment } from '../../../environments/environment';
   standalone: true,
   imports: [CommonModule, RouterLink],
   template: `
-    <div class="rs-page">
-      <header class="head">
-        <div>
-          <div class="chips">
-            <span class="chip">Fleet Management</span>
-            <span class="chip gold">Commute vehicles</span>
-          </div>
-          <h1>My Vehicles</h1>
-          <p class="sub">Register cars, bikes, or vans used on daily corridors.</p>
-        </div>
-        <a routerLink="/app/vehicles/add" class="btn primary">+ Add Vehicle</a>
-      </header>
-
-      @if (err()) { <p class="err">{{ err() }}</p> }
-      @if (loading()) { <p class="muted">Loading…</p> }
-
-      <div class="grid">
-        @for (v of vehicles(); track v.id) {
-          <article class="card">
-            <div class="top">
-              <span class="badge">{{ typeLabel(v) }}</span>
-              @if (v.isActive !== false) { <span class="badge green">Active</span> }
-            </div>
-            <h2>{{ v.make }} {{ v.model }}</h2>
-            <p class="plate">{{ v.registrationNumber }}</p>
-            <div class="meta">
-              <span>{{ v.color || '—' }}</span>
-              <span>{{ v.seatingCapacity || '?' }} seats</span>
-            </div>
-            <div class="actions">
-              <a class="link" [routerLink]="['/app/vehicles/edit', v.id]">Edit</a>
-              <button type="button" class="link danger" (click)="remove(v)">Delete</button>
-            </div>
-          </article>
-        } @empty {
-          @if (!loading()) {
-            <div class="empty card">
-              <h3>No vehicles</h3>
-              <p class="muted">Add at least one vehicle before publishing driver routes.</p>
-              <a routerLink="/app/vehicles/add" class="btn primary">Add vehicle</a>
-            </div>
-          }
-        }
+<div class="page">
+  <header class="head">
+    <div>
+      <div class="chips">
+        <span class="chip">Fleet Management</span>
+        <span class="chip gold">Commute vehicles</span>
       </div>
+      <h1>My Vehicles</h1>
+      <p class="sub">Register cars, bikes, or vans used on daily corridors.</p>
     </div>
+    <a routerLink="/app/vehicles/add" class="btn-add">+ Add Vehicle</a>
+  </header>
+
+  @if (err()) { <p class="err">{{ err() }}</p> }
+  @if (loading()) { <p class="muted">Loading…</p> }
+
+  <div class="grid">
+    @for (v of vehicles(); track v.id) {
+      <article class="card">
+        <div class="top">
+          <span class="badge">{{ typeLabel(v) }}</span>
+          @if (v.isActive !== false) { <span class="badge green">Active</span> }
+        </div>
+        <div class="ico">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2">
+            <path d="M5 17h14"/><path d="M7 17l1.4-5.5a2 2 0 0 1 1.9-1.5h5.4a2 2 0 0 1 1.9 1.5L19 17"/>
+            <circle cx="8.5" cy="17" r="1.4"/><circle cx="15.5" cy="17" r="1.4"/>
+          </svg>
+        </div>
+        <h2>{{ v.make }} {{ v.model }}</h2>
+        <p class="plate">{{ v.registrationNumber }}</p>
+        <div class="meta">
+          <span>{{ v.color || '—' }}</span>
+          <span>·</span>
+          <span>{{ v.seatingCapacity || '?' }} seats</span>
+        </div>
+        <div class="actions">
+          <a class="btn-edit" [routerLink]="['/app/vehicles/edit', v.id]">Edit</a>
+          <button type="button" class="btn-del" (click)="remove(v)">Delete</button>
+        </div>
+      </article>
+    } @empty {
+      @if (!loading()) {
+        <div class="empty card">
+          <h3>No vehicles</h3>
+          <p class="muted">Add at least one vehicle before publishing driver routes.</p>
+          <a routerLink="/app/vehicles/add" class="btn-add">Add vehicle</a>
+        </div>
+      }
+    }
+  </div>
+</div>
   `,
   styles: [`
-    .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
-    .chips { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.35rem; }
-    .chip {
-      font-size: 0.72rem; font-weight: 800; padding: 0.25rem 0.65rem; border-radius: 999px;
-      background: #e8f8f1; color: #0b7f58;
-    }
-    .chip.gold { background: #fff7cc; color: #a16207; }
-    h1 { margin: 0; font-size: 1.4rem; font-weight: 800; }
-    .sub { margin: 0.3rem 0 0; color: #64748b; font-size: 0.9rem; }
-    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.85rem; }
-    @media (max-width: 900px) { .grid { grid-template-columns: 1fr 1fr; } }
-    @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
-    .card {
-      background: #fff; border: 1px solid #b7ebc9; border-radius: 16px; padding: 1.1rem;
-      box-shadow: 0 6px 18px rgba(15,23,42,0.04);
-    }
-    .top { display: flex; gap: 0.35rem; margin-bottom: 0.45rem; }
-    .badge {
-      font-size: 0.7rem; font-weight: 800; padding: 0.2rem 0.55rem; border-radius: 999px;
-      background: #f1f5f9; color: #475569;
-    }
-    .badge.green { background: #e8f8f1; color: #0b7f58; }
-    h2 { margin: 0; font-size: 1.1rem; font-weight: 800; }
-    .plate { margin: 0.25rem 0; font-weight: 800; color: #0d9f6e; letter-spacing: 0.04em; }
-    .meta { display: flex; gap: 0.75rem; color: #64748b; font-size: 0.85rem; margin-bottom: 0.75rem; }
-    .actions { display: flex; gap: 0.85rem; }
-    .link {
-      background: none; border: none; color: #0d9f6e; font-weight: 700; cursor: pointer;
-      padding: 0; text-decoration: none; font-size: 0.85rem;
-    }
-    .link.danger { color: #e11d48; }
-    .btn {
-      display: inline-flex; align-items: center; min-height: 44px; padding: 0.5rem 1.1rem;
-      border-radius: 999px; font-weight: 800; background: #0d9f6e; color: #fff; text-decoration: none;
-    }
-    .empty { text-align: center; padding: 2rem 1rem; grid-column: 1 / -1; }
-    .muted { color: #64748b; } .err { color: #e11d48; }
+.page{max-width:1100px}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;margin-bottom:1.15rem;flex-wrap:wrap}
+.chips{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.45rem}
+.chip{font-size:.72rem;font-weight:800;padding:.25rem .7rem;border-radius:999px;background:rgba(18,183,106,.12);color:#0d9f6e}
+.chip.gold{background:rgba(245,158,11,.14);color:#b45309}
+h1{margin:0;font-size:1.5rem;font-weight:800;letter-spacing:-.02em}
+.sub{margin:.3rem 0 0;color:#64748b;font-size:.9rem;max-width:28rem}
+.btn-add{
+  display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 1.25rem;
+  border-radius:999px;background:linear-gradient(180deg,#34d399,#12b76a);color:#fff;
+  font-weight:800;font-size:.9rem;text-decoration:none;flex-shrink:0;
+  box-shadow:0 8px 20px rgba(18,183,106,.35);white-space:nowrap;
+}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:1rem}
+.card{
+  background:rgba(255,255,255,.88);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border:1px solid rgba(255,255,255,.95);border-radius:20px;padding:1.15rem 1.2rem;
+  box-shadow:0 12px 36px rgba(15,23,42,.08);display:flex;flex-direction:column;
+}
+.top{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.65rem}
+.badge{font-size:.68rem;font-weight:800;padding:.25rem .55rem;border-radius:999px;background:#f1f5f9;color:#475569}
+.badge.green{background:rgba(18,183,106,.14);color:#0d9f6e}
+.ico{
+  width:44px;height:44px;border-radius:14px;display:grid;place-items:center;margin-bottom:.55rem;
+  background:linear-gradient(145deg,#4ade80,#16a34a);
+  box-shadow:0 6px 14px rgba(22,163,74,.35),inset 0 1px 0 rgba(255,255,255,.35);
+}
+h2{margin:0;font-size:1.15rem;font-weight:800}
+.plate{margin:.25rem 0;font-weight:800;color:#12b76a;font-size:1rem;letter-spacing:.02em}
+.meta{display:flex;gap:.35rem;color:#64748b;font-size:.88rem;margin-bottom:1rem}
+.actions{display:flex;gap:.5rem;margin-top:auto}
+.btn-edit,.btn-del{
+  display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 1rem;
+  border-radius:12px;font-weight:800;font-size:.82rem;cursor:pointer;text-decoration:none;border:none;line-height:1;
+}
+.btn-edit{background:rgba(18,183,106,.12);color:#0d9f6e}
+.btn-del{background:rgba(225,29,72,.1);color:#e11d48}
+.empty{text-align:center;padding:2.5rem 1rem;grid-column:1/-1}
+.muted{color:#64748b}
+.err{color:#be123c;background:#fff1f2;border:1px solid #fecdd3;border-radius:12px;padding:.6rem .85rem;margin-bottom:.85rem}
+@media(max-width:640px){.btn-add{width:100%}.head{flex-direction:column}}
   `]
 })
 export class VehicleListComponent implements OnInit {
   private http = inject(HttpClient);
   private api = (environment.apiUrl || '/api/v1').replace(/\/$/, '');
-
   vehicles = signal<any[]>([]);
   loading = signal(true);
   err = signal('');
@@ -125,7 +135,7 @@ export class VehicleListComponent implements OnInit {
   }
 
   remove(v: any): void {
-    if (!confirm(`Delete ${v.make} ${v.model}?`)) return;
+    if (!confirm('Delete this vehicle?')) return;
     this.http.delete(`${this.api}/vehicles/${v.id}`).subscribe({
       next: () => this.load(),
       error: (e) => this.err.set(e.error?.message || 'Delete failed')

@@ -1,4 +1,4 @@
-import { Injectable, inject, signal, OnDestroy } from '@angular/core';
+import { Injectable, inject, signal, OnDestroy, NgZone } from '@angular/core';
 import * as signalR from '@microsoft/signalr';
 import { Subject } from 'rxjs';
 import { environment } from '../../../environments/environment';
@@ -31,9 +31,11 @@ export interface RideNotificationEvent {
   at: string;
 }
 
+/** Same working service + NgZone so UI updates without click */
 @Injectable({ providedIn: 'root' })
 export class SignalRService implements OnDestroy {
   private auth = inject(AuthService);
+  private zone = inject(NgZone);
   private connection: signalR.HubConnection | null = null;
   private joinedRideId: string | null = null;
   private connecting: Promise<void> | null = null;
@@ -71,25 +73,26 @@ export class SignalRService implements OnDestroy {
         .configureLogging(signalR.LogLevel.Information)
         .build();
 
-      this.connection.onreconnecting(() => this.connectionState.set('reconnecting'));
+      this.connection.onreconnecting(() => this.zone.run(() => this.connectionState.set('reconnecting')));
       this.connection.onreconnected(async () => {
-        this.connectionState.set('connected');
+        this.zone.run(() => this.connectionState.set('connected'));
         if (this.joinedRideId) {
           try { await this.connection!.invoke('JoinRide', this.joinedRideId); } catch { /* */ }
         }
       });
-      this.connection.onclose(() => this.connectionState.set('disconnected'));
+      this.connection.onclose(() => this.zone.run(() => this.connectionState.set('disconnected')));
 
-      this.connection.on('ReceiveRideStatus', (e: RideStatusEvent) => this.status$.next(e));
-      this.connection.on('ReceiveLocation', (e: RideLocationEvent) => this.location$.next(e));
-      this.connection.on('ReceiveNotification', (e: RideNotificationEvent) => this.notification$.next(e));
-      this.connection.on('JoinedRide', (e: { rideId: string }) => this.joined$.next(e));
-      this.connection.on('ReceiveChatMessage', (e: any) => this.chatMessage$.next(e));
-      this.connection.on('ReceiveUserNotification', (e: any) => this.userNotification$.next(e));
-      this.connection.on('ReceiveSos', (e: any) => this.sos$.next(e));
+      const emit = <T>(sub: Subject<T>, e: T) => this.zone.run(() => sub.next(e));
+      this.connection.on('ReceiveRideStatus', (e: RideStatusEvent) => emit(this.status$, e));
+      this.connection.on('ReceiveLocation', (e: RideLocationEvent) => emit(this.location$, e));
+      this.connection.on('ReceiveNotification', (e: RideNotificationEvent) => emit(this.notification$, e));
+      this.connection.on('JoinedRide', (e: { rideId: string }) => emit(this.joined$, e));
+      this.connection.on('ReceiveChatMessage', (e: any) => emit(this.chatMessage$, e));
+      this.connection.on('ReceiveUserNotification', (e: any) => emit(this.userNotification$, e));
+      this.connection.on('ReceiveSos', (e: any) => emit(this.sos$, e));
 
       await this.connection.start();
-      this.connectionState.set('connected');
+      this.zone.run(() => this.connectionState.set('connected'));
     })();
 
     try { await this.connecting; }

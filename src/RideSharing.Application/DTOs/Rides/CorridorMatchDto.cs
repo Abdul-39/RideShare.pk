@@ -1,4 +1,4 @@
-﻿namespace RideSharing.Application.DTOs.Rides;
+namespace RideSharing.Application.DTOs.Rides;
 
 public class CorridorMatchDto
 {
@@ -19,4 +19,7 @@ public class CorridorMatchDto
     public IReadOnlyList<string> MatchReasons { get; set; } = Array.Empty<string>();
     public string? VehicleInfo { get; set; }
     public string Status { get; set; } = "Pending";
+
+    public Guid? LockedActiveRideId { get; set; }
+    public bool IsSharedTripOffer { get; set; }
 }

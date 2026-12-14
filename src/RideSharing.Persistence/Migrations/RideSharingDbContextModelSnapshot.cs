@@ -210,6 +210,11 @@ namespace RideSharing.Persistence.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsSharingEnabled")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
                     b.Property<DateOnly?>("LicenseExpiryDate")
                         .HasColumnType("date");
 
@@ -621,6 +626,26 @@ namespace RideSharing.Persistence.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsRouteLocked")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("LockedDestAddress")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<double?>("LockedDestLatitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("float(9)");
+
+                    b.Property<double?>("LockedDestLongitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("float(9)");
+
+                    b.Property<Guid?>("LockedRouteId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
@@ -663,6 +688,8 @@ namespace RideSharing.Persistence.Migrations
                     b.HasIndex("Status");
 
                     b.HasIndex("VehicleId");
+
+                    b.HasIndex("IsRouteLocked", "Status");
 
                     b.ToTable("Rides", (string)null);
                 });

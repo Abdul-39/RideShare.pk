@@ -43,18 +43,66 @@ type Tab = 'overview' | 'users' | 'drivers' | 'institutions' | 'rides' | 'paymen
       <p *ngIf="dashError()" class="err">{{dashError()}}</p>
       <p *ngIf="dashLoading()" class="muted">Loading dashboard…</p>
       <div *ngIf="dashboard() as d" class="stats-grid">
-        <article class="rs-card stat"><span class="label">Total Users</span><strong>{{d.totalUsers}}</strong><span class="meta">{{d.activeUsers}} active</span></article>
-        <article class="rs-card stat"><span class="label">Active Users</span><strong>{{d.activeUsers}}</strong><span class="meta">{{percent(d.activeUsers,d.totalUsers)}} of total</span></article>
-        <article class="rs-card stat"><span class="label">Drivers</span><strong>{{d.drivers}}</strong><span class="meta">{{d.passengers}} passengers</span></article>
-        <article class="rs-card stat"><span class="label">Passengers</span><strong>{{d.passengers}}</strong><span class="meta">{{d.drivers}} drivers</span></article>
-        <article class="rs-card stat accent"><span class="label">Active Rides</span><strong>{{d.activeRides}}</strong><span class="meta">of {{d.totalRides}} total</span></article>
-        <article class="rs-card stat green"><span class="label">Completed Rides</span><strong>{{d.completedRides}}</strong><span class="meta">{{d.cancelledRides}} cancelled</span></article>
-        <article class="rs-card stat red"><span class="label">Cancelled Rides</span><strong>{{d.cancelledRides}}</strong><span class="meta">{{d.completedRides}} completed</span></article>
-        <article class="rs-card stat gold"><span class="label">Revenue</span><strong>Rs {{d.revenue | number:'1.0-0'}}</strong><span class="meta">{{d.paymentsTotal}} payments</span></article>
-        <article class="rs-card stat"><span class="label">Avg Rating</span><strong>{{d.averageRating | number:'1.1-1'}} ★</strong><span class="meta">{{d.totalRatings}} ratings</span></article>
-        <article class="rs-card stat"><span class="label">Verification</span><strong>{{d.verificationRequestsPending}} pending</strong><span class="meta">{{d.verificationRequestsTotal}} total</span></article>
-        <article class="rs-card stat"><span class="label">Institutions</span><strong>{{d.institutionsTotal}}</strong><span class="meta">{{d.vehiclesTotal}} vehicles</span></article>
-        <article class="rs-card stat"><span class="label">Routes</span><strong>{{d.routesTotal}}</strong><span class="meta">{{d.paymentsTotal}} payments</span></article>
+        <article class="rs-card stat">
+          <span class="label">Total Users</span>
+          <strong>{{ d.totalUsers }}</strong>
+          <span class="meta">{{ d.activeUsers }} currently active</span>
+        </article>
+        <article class="rs-card stat">
+          <span class="label">Active Users</span>
+          <strong>{{ d.activeUsers }}</strong>
+          <span class="meta">{{ percent(d.activeUsers, d.totalUsers) }} of all accounts</span>
+        </article>
+        <article class="rs-card stat">
+          <span class="label">Drivers</span>
+          <strong>{{ d.drivers }}</strong>
+          <span class="meta">Registered driver accounts</span>
+        </article>
+        <article class="rs-card stat">
+          <span class="label">Passengers</span>
+          <strong>{{ d.passengers }}</strong>
+          <span class="meta">Registered passenger accounts</span>
+        </article>
+        <article class="rs-card stat accent">
+          <span class="label">Active Rides</span>
+          <strong>{{ d.activeRides }}</strong>
+          <span class="meta">{{ d.totalRides }} rides overall</span>
+        </article>
+        <article class="rs-card stat green">
+          <span class="label">Completed Rides</span>
+          <strong>{{ d.completedRides }}</strong>
+          <span class="meta">Finished successfully</span>
+        </article>
+        <article class="rs-card stat red">
+          <span class="label">Cancelled Rides</span>
+          <strong>{{ d.cancelledRides }}</strong>
+          <span class="meta">Cancelled by users/system</span>
+        </article>
+        <article class="rs-card stat gold">
+          <span class="label">Revenue</span>
+          <strong>Rs {{ d.revenue | number:'1.0-0' }}</strong>
+          <span class="meta">{{ d.paymentsTotal }} completed payments</span>
+        </article>
+        <article class="rs-card stat">
+          <span class="label">Avg Rating</span>
+          <strong>{{ d.averageRating | number:'1.1-1' }} ★</strong>
+          <span class="meta">From {{ d.totalRatings }} ratings</span>
+        </article>
+        <article class="rs-card stat">
+          <span class="label">Verification</span>
+          <strong>{{ d.verificationRequestsPending }}</strong>
+          <span class="meta">Pending · {{ d.verificationRequestsTotal }} total requests</span>
+        </article>
+        <article class="rs-card stat">
+          <span class="label">Institutions</span>
+          <strong>{{ d.institutionsTotal }}</strong>
+          <span class="meta">{{ d.vehiclesTotal }} registered vehicles</span>
+        </article>
+        <article class="rs-card stat">
+          <span class="label">Saved Routes</span>
+          <strong>{{ d.routesTotal }}</strong>
+          <span class="meta">Daily commute corridors</span>
+        </article>
       </div>
       <div *ngIf="dashboard() as d" class="rs-grid-2 overview-extra">
         <div class="rs-card">
@@ -287,13 +335,13 @@ type Tab = 'overview' | 'users' | 'drivers' | 'institutions' | 'rides' | 'paymen
           <table class="tbl">
             <thead><tr><th>#</th><th>Route</th><th>Rides</th><th>Revenue</th></tr></thead>
             <tbody>
-              <tr *ngFor="let p of r.popularRoutes; let i=index"><td>{{i+1}}</td><td><span class="ell">{{p.sourceAddress}} → {{p.destinationAddress}}</span></td><td><span class="rs-badge green">{{p.rideCount}}</span></td><td>{{p.totalRevenue != null ? ('Rs '+(p.totalRevenue | number:'1.0-0')) : '—'}}</td></tr>
+              <tr *ngFor="let p of r.popularRoutes; let i=index"><td>{{i+1}}</td><td><span class="ell" [title]="routeTitle(p)">{{ routeLabel(p) }}</span></td><td><span class="rs-badge green">{{p.rideCount}}</span></td><td>{{p.totalRevenue != null ? ('Rs '+(p.totalRevenue | number:'1.0-0')) : '—'}}</td></tr>
               <tr *ngIf="r.popularRoutes.length===0"><td colspan="4" class="muted">No data.</td></tr>
             </tbody>
           </table>
           <div class="bar-chart">
             <div *ngFor="let p of r.popularRoutes" class="bar-row">
-              <span class="bar-label">{{p.sourceAddress | slice:0:18}}… → {{p.destinationAddress | slice:0:18}}…</span>
+              <span class="bar-label" [title]="routeTitle(p)">{{ routeLabel(p, 28) }}</span>
               <div class="bar-track"><div class="bar-fill" [style.width.%]="barPercent(p.rideCount, maxPopular(r.popularRoutes))"></div></div>
               <span class="bar-val">{{p.rideCount}}</span>
             </div>
@@ -467,7 +515,7 @@ type Tab = 'overview' | 'users' | 'drivers' | 'institutions' | 'rides' | 'paymen
         <div class="rs-card">
           <h3>Popular routes</h3>
           <table class="tbl"><thead><tr><th>#</th><th>Route</th><th>Rides</th><th>Revenue</th></tr></thead><tbody>
-            <tr *ngFor="let p of a.popularRoutes; let i=index"><td>{{i+1}}</td><td><span class="ell">{{p.sourceAddress}} → {{p.destinationAddress}}</span></td><td><span class="rs-badge green">{{p.rideCount}}</span></td><td>{{p.totalRevenue != null ? ('Rs '+(p.totalRevenue | number:'1.0-0')) : '—'}}</td></tr>
+            <tr *ngFor="let p of a.popularRoutes; let i=index"><td>{{i+1}}</td><td><span class="ell" [title]="routeTitle(p)">{{ routeLabel(p) }}</span></td><td><span class="rs-badge green">{{p.rideCount}}</span></td><td>{{p.totalRevenue != null ? ('Rs '+(p.totalRevenue | number:'1.0-0')) : '—'}}</td></tr>
             <tr *ngIf="a.popularRoutes.length===0"><td colspan="4" class="muted">No data.</td></tr>
           </tbody></table>
         </div>
@@ -579,7 +627,352 @@ type Tab = 'overview' | 'users' | 'drivers' | 'institutions' | 'rides' | 'paymen
     .muted { color:#64748b; font-size:0.85rem; } .err { color:#e11d48; background:#fff1f2; border:1px solid #fecdd3; padding:0.6rem 0.8rem; border-radius:12px; font-size:0.88rem; }
     .ok { color:#0b7f58; font-weight:700; } .bad { color:#e11d48; font-weight:700; } .foot { margin-top:1rem; text-align:center; }
     .rs-badge.red { background:#fff1f2; color:#e11d48; } .rs-badge.green { background:#e8f8f1; color:#0b7f58; } .rs-badge.yellow { background:#fff7cc; color:#a16207; } .rs-badge.gray { background:#f1f5f9; color:#475569; }
-  `]
+  
+
+/* Admin dashboard polish */
+.rs-page{max-width:1180px}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;margin-bottom:1rem}
+.tabs{
+  display:flex;gap:.4rem;overflow-x:auto;-webkit-overflow-scrolling:touch;
+  padding:.4rem .5rem;margin-bottom:1.15rem;border-radius:16px;
+  background:rgba(255,255,255,.7);backdrop-filter:blur(12px);
+  border:1px solid rgba(255,255,255,.85);scrollbar-width:thin;
+  scroll-padding-inline:0.5rem;
+}
+.tabs button{
+  flex:0 0 auto;min-height:40px;padding:0 1rem;border-radius:999px;border:none;
+  background:transparent;font-weight:700;font-size:.82rem;color:#64748b;cursor:pointer;white-space:nowrap;
+}
+.tabs button:first-child{margin-left:0}
+.tabs button.active{
+  background:linear-gradient(180deg,#34d399,#12b76a);color:#fff;
+  box-shadow:0 6px 14px rgba(18,183,106,.3);
+}
+/* Keep tab strip usable when many tabs */
+.tabs::-webkit-scrollbar{height:6px}
+.tabs::-webkit-scrollbar-thumb{background:rgba(15,23,42,.12);border-radius:999px}
+.head h1{font-size:clamp(1.25rem,2.5vw,1.6rem)!important}
+.head .sub{max-width:42rem;line-height:1.45}
+
+.stats-grid{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.85rem;
+}
+@media(max-width:1100px){.stats-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:800px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.stats-grid{grid-template-columns:1fr}}
+.stat,.rs-card.stat{
+  background:rgba(255,255,255,.9)!important;
+  backdrop-filter:blur(14px);
+  border:1px solid rgba(255,255,255,.95)!important;
+  border-radius:18px!important;
+  padding:1rem 1.1rem!important;
+  box-shadow:0 10px 28px rgba(15,23,42,.07)!important;
+  display:flex;flex-direction:column;gap:.2rem;min-height:110px;
+}
+.stat .label{font-size:.68rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#94a3b8}
+.stat strong{font-size:1.65rem;font-weight:800;color:#0f172a;letter-spacing:-.02em;line-height:1.15}
+.stat.green strong{color:#12b76a}
+.stat.red strong{color:#e11d48}
+.stat.gold strong{color:#d97706}
+.stat.accent strong{color:#0d9f6e}
+.stat .meta{font-size:.8rem;color:#64748b;margin-top:auto}
+.section-head{display:flex;justify-content:space-between;align-items:center;gap:.75rem;margin-bottom:.85rem;flex-wrap:wrap}
+
+
+/* Reports KPI grids — was missing, caused full-width stack */
+.reports { display:flex; flex-direction:column; gap:1rem !important; }
+.rs-grid-2 {
+  display:grid !important;
+  grid-template-columns:repeat(2, minmax(0,1fr));
+  gap:0.85rem;
+}
+.rs-grid-3 {
+  display:grid !important;
+  grid-template-columns:repeat(3, minmax(0,1fr));
+  gap:0.85rem;
+}
+.rs-grid-4 {
+  display:grid !important;
+  grid-template-columns:repeat(4, minmax(0,1fr));
+  gap:0.85rem;
+}
+@media (max-width: 1000px) {
+  .rs-grid-4 { grid-template-columns:repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 700px) {
+  .rs-grid-3, .rs-grid-4, .rs-grid-2 { grid-template-columns:1fr; }
+}
+.kpi {
+  min-height:100px;
+  padding:1rem 1.1rem !important;
+  background:rgba(255,255,255,.92) !important;
+  border:1px solid rgba(255,255,255,.95) !important;
+  border-radius:16px !important;
+  box-shadow:0 8px 24px rgba(15,23,42,.06) !important;
+}
+.kpi span:first-child {
+  font-size:0.68rem !important;
+  font-weight:800 !important;
+  letter-spacing:.04em;
+  text-transform:uppercase;
+  color:#94a3b8 !important;
+}
+.kpi strong {
+  font-size:1.55rem !important;
+  font-weight:800 !important;
+  color:#0f172a !important;
+  line-height:1.2;
+}
+.kpi.green strong { color:#12b76a !important; }
+.kpi.red strong { color:#e11d48 !important; }
+.kpi.yellow strong { color:#d97706 !important; }
+.kpi.accent strong { color:#0d9f6e !important; }
+
+/* Driver / user row cards cleaner */
+.row-card {
+  padding:1rem 1.15rem !important;
+  border-radius:16px !important;
+  background:rgba(255,255,255,.9) !important;
+  box-shadow:0 8px 24px rgba(15,23,42,.06) !important;
+}
+.row-top { display:flex; gap:0.85rem; align-items:flex-start; flex-wrap:wrap; }
+.row-meta { flex:1; min-width:160px; }
+.row-meta strong { display:flex; flex-wrap:wrap; align-items:center; gap:0.35rem; }
+.row-actions { display:flex; flex-wrap:wrap; gap:0.4rem; margin-left:auto; }
+.filters.rs-card {
+  display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;
+  padding:0.85rem 1rem !important; margin-bottom:0.85rem;
+}
+.filters .rs-input { flex:1; min-width:180px; }
+
+
+/* === Responsive admin (mobile / tablet) === */
+@media (max-width: 900px) {
+  .head { flex-direction: column; align-items: stretch; }
+  .head-actions { width: 100%; }
+  .head-actions .btn, .head-actions a {
+    flex: 1; justify-content: center; text-align: center;
+  }
+  .section-head { flex-direction: column; align-items: stretch; }
+  .filters.rs-card {
+    flex-direction: column; align-items: stretch !important;
+  }
+  .filters .rs-input,
+  .filters .rs-select,
+  .filters input[type="date"],
+  .filters button {
+    width: 100% !important; min-width: 0 !important;
+  }
+  .row-top { flex-direction: column; }
+  .row-actions {
+    margin-left: 0 !important; width: 100%;
+  }
+  .row-actions .rs-btn, .row-actions button {
+    flex: 1; min-width: calc(50% - 0.25rem);
+  }
+  .tbl {
+    display: block; width: 100%; overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .chart {
+    gap: 0.25rem !important;
+    min-height: 100px;
+  }
+  .chart-col {
+    min-width: 40px !important;
+  }
+  .col-bars { height: 64px !important; }
+  .col-label, .col-val, .col-sub {
+    font-size: 0.62rem !important;
+  }
+  .bar-row {
+    flex-wrap: wrap;
+  }
+  .bar-label {
+    width: 100%;
+    margin-bottom: 0.2rem;
+  }
+  .bar-track { flex: 1; min-width: 0; }
+  .rs-page {
+    padding-left: 0.25rem !important;
+    padding-right: 0.25rem !important;
+  }
+}
+
+@media (max-width: 560px) {
+  .stats-grid {
+    grid-template-columns: 1fr 1fr !important;
+  }
+  .stat strong {
+    font-size: 1.35rem !important;
+  }
+  .rs-grid-3, .rs-grid-4, .rs-grid-2 {
+    grid-template-columns: 1fr 1fr !important;
+  }
+  .kpi strong {
+    font-size: 1.25rem !important;
+  }
+  .tabs button {
+    font-size: 0.75rem !important;
+    padding: 0 0.75rem !important;
+  }
+}
+
+@media (max-width: 400px) {
+  .stats-grid,
+  .rs-grid-3,
+  .rs-grid-4,
+  .rs-grid-2 {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+/* Charts never overflow page */
+.chart, .bar-chart {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.list { max-width: 100%; }
+
+
+/* Report section polish */
+.reports > .rs-card, .section .rs-card {
+  padding: 1.15rem 1.25rem !important;
+}
+.reports h3, .section h3 {
+  margin: 0 0 0.85rem;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+.tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.tbl th {
+  text-align: left;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid rgba(15,23,42,0.06);
+}
+.tbl td {
+  padding: 0.7rem 0.6rem;
+  border-bottom: 1px solid rgba(15,23,42,0.04);
+  vertical-align: middle;
+  color: #334155;
+}
+.tbl tr:last-child td { border-bottom: none; }
+.ell {
+  display: inline-block;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.bar-chart { display: flex; flex-direction: column; gap: 0.55rem; margin-top: 0.75rem; }
+.bar-row {
+  display: grid;
+  grid-template-columns: minmax(100px, 160px) 1fr 36px;
+  gap: 0.55rem;
+  align-items: center;
+}
+.bar-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: #eef2f7;
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #12b76a, #2dd4bf);
+  min-width: 4px;
+}
+.bar-val {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #0f172a;
+  text-align: right;
+}
+.chart {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+  justify-content: space-between;
+  min-height: 140px;
+  padding: 0.75rem 0.25rem 0.35rem;
+  overflow-x: auto;
+}
+.chart-col {
+  flex: 1;
+  min-width: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+}
+.col-bars {
+  display: flex;
+  gap: 3px;
+  align-items: flex-end;
+  height: 100px;
+  width: 100%;
+  justify-content: center;
+}
+.col-bar {
+  width: 14px;
+  border-radius: 8px 8px 4px 4px;
+  background: linear-gradient(180deg, #34d399, #0d9f6e);
+  min-height: 4px;
+  transition: height 0.25s ease;
+}
+.col-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #64748b;
+  text-align: center;
+}
+.col-val {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+.col-sub {
+  font-size: 0.65rem;
+  color: #94a3b8;
+}
+/* dual panel status */
+.rs-grid-2 {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem;
+}
+@media (max-width: 800px) {
+  .rs-grid-2 { grid-template-columns: 1fr !important; }
+  .bar-row {
+    grid-template-columns: 1fr 40px;
+  }
+  .bar-label {
+    grid-column: 1 / -1;
+  }
+  .ell { max-width: 180px; }
+}
+`]
 })
 export class AdminDashboardComponent implements OnInit {
   private admin = inject(AdminService);
@@ -588,9 +981,9 @@ export class AdminDashboardComponent implements OnInit {
     { id: 'users', label: 'Users', icon: '👥' },
     { id: 'drivers', label: 'Drivers', icon: '🚗' },
     { id: 'institutions', label: 'Institutions', icon: '🏫' },
-    { id: 'rides', label: 'Ride Reports', icon: '🛣️' },
-    { id: 'payments', label: 'Payment Reports', icon: '💳' },
-    { id: 'ratings', label: 'Rating Reports', icon: '⭐' },
+    { id: 'rides', label: 'Rides', icon: '🛣️' },
+    { id: 'payments', label: 'Payments', icon: '💳' },
+    { id: 'ratings', label: 'Ratings', icon: '⭐' },
     { id: 'analytics', label: 'Analytics', icon: '📈' },
   ];
   activeTab = signal<Tab>('overview');
@@ -714,4 +1107,25 @@ export class AdminDashboardComponent implements OnInit {
   loadPaymentReports(): void { this.payLoading.set(true); this.payError.set(''); this.admin.getPaymentReports(this.payFrom || undefined, this.payTo || undefined).subscribe({ next: (res: any) => { const d = res.data ?? res; if (res.success === false) this.payError.set(res.message); else this.paymentReports.set(d); this.payLoading.set(false); }, error: (e) => { this.payError.set(e.error?.message || 'Failed'); this.payLoading.set(false); } }); }
   loadRatingReports(): void { this.ratingLoading.set(true); this.ratingError.set(''); this.admin.getRatingReports().subscribe({ next: (res: any) => { const d = res.data ?? res; if (res.success === false) this.ratingError.set(res.message); else this.ratingReports.set(d); this.ratingLoading.set(false); }, error: (e) => { this.ratingError.set(e.error?.message || 'Failed'); this.ratingLoading.set(false); } }); }
   loadAnalytics(): void { this.analyticsLoading.set(true); this.analyticsError.set(''); this.admin.getAnalytics().subscribe({ next: (res: any) => { const d = res.data ?? res; if (res.success === false) this.analyticsError.set(res.message); else this.analytics.set(d); this.analyticsLoading.set(false); }, error: (e) => { this.analyticsError.set(e.error?.message || 'Failed'); this.analyticsLoading.set(false); } }); }
+
+  /** Friendly route label; avoid "Unknown → Unknown" */
+  routeLabel(p: any, max = 48): string {
+    const a = this.cleanAddr(p?.sourceAddress || p?.source || p?.fromAddress);
+    const b = this.cleanAddr(p?.destinationAddress || p?.destination || p?.toAddress);
+    let s = a + ' → ' + b;
+    if (s.length > max) s = s.slice(0, max - 1) + '…';
+    return s;
+  }
+  routeTitle(p: any): string {
+    const a = this.cleanAddr(p?.sourceAddress || p?.source || p?.fromAddress);
+    const b = this.cleanAddr(p?.destinationAddress || p?.destination || p?.toAddress);
+    return a + ' → ' + b;
+  }
+  cleanAddr(v: any): string {
+    if (v == null) return 'Unspecified';
+    const s = String(v).trim();
+    if (!s || /^unknown$/i.test(s) || s === '-' || s === '—') return 'Unspecified';
+    return s;
+  }
+
 }

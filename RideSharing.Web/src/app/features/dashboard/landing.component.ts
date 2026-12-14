@@ -254,7 +254,29 @@ import { AuthService } from '../../core/services/auth.service';
       border-top: 1px solid #e8f5ee; background: #fff;
     }
     .foot .brand { justify-content: center; margin-bottom: 0.35rem; }
-  `]
+  
+
+/* Phase 7 glass landing */
+:host{display:block;min-height:100dvh;background:linear-gradient(160deg,#e8faf3 0%,#e0f2fe 45%,#f0fdf4 100%)}
+.nav,.header{
+  background:rgba(255,255,255,.75)!important;backdrop-filter:blur(16px)!important;
+  border:1px solid rgba(255,255,255,.85)!important;border-radius:16px!important;
+  margin:.75rem auto!important;max-width:1100px;box-shadow:0 8px 28px rgba(15,23,42,.06)!important;
+}
+.btn.primary,.cta .primary{
+  background:linear-gradient(180deg,#34d399,#12b76a)!important;color:#fff!important;
+  border-radius:999px!important;box-shadow:0 8px 20px rgba(18,183,106,.35)!important;border:none!important;
+}
+.btn.ghost,.cta .ghost{
+  background:rgba(255,255,255,.85)!important;border:1px solid rgba(15,23,42,.1)!important;
+  border-radius:999px!important;
+}
+.hero-card,.mini-card,.steps article,.section .card{
+  background:rgba(255,255,255,.82)!important;backdrop-filter:blur(14px)!important;
+  border:1px solid rgba(255,255,255,.9)!important;border-radius:18px!important;
+  box-shadow:0 12px 36px rgba(15,23,42,.08)!important;
+}
+`]
 })
 export class LandingComponent {
   private auth = inject(AuthService);

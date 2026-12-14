@@ -1,3 +1,5 @@
+
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using RideSharing.Application.Common;
@@ -5,6 +7,7 @@ using RideSharing.Application.DTOs.Rides;
 using RideSharing.Application.Interfaces;
 using RideSharing.Domain.Entities;
 using RideSharing.Domain.Enums;
+using RideSharing.Infrastructure.SignalR;
 using RideSharing.Persistence.Context;
 
 namespace RideSharing.Infrastructure.Services;
@@ -14,17 +17,23 @@ public class RideRequestService : IRideRequestService
   private readonly RideSharingDbContext _db;
   private readonly IMatchingService _matching;
   private readonly INotificationService _notifications;
+  private readonly IRideService _rides;
+  private readonly IHubContext<RideHub> _hub;
   private readonly ILogger<RideRequestService> _log;
 
   public RideRequestService(
       RideSharingDbContext db,
       IMatchingService matching,
       INotificationService notifications,
+      IRideService rides,
+      IHubContext<RideHub> hub,
       ILogger<RideRequestService> log)
   {
     _db = db;
     _matching = matching;
     _notifications = notifications;
+    _rides = rides;
+    _hub = hub;
     _log = log;
   }
 
@@ -39,31 +48,16 @@ public class RideRequestService : IRideRequestService
             !r.IsDeleted);
 
     if (route == null)
-    {
-      return ApiResponse<RideRequestDto>.FailureResponse(
-          "Route not found or not owned by you.");
-    }
+      return ApiResponse<RideRequestDto>.FailureResponse("Route not found or not owned by you.");
 
-    if (!TimeOnly.TryParse(
-            request.PreferredDepartureTime,
-            out var time))
-    {
-      return ApiResponse<RideRequestDto>.FailureResponse(
-          "Invalid departure time.");
-    }
+    if (!TimeOnly.TryParse(request.PreferredDepartureTime, out var time))
+      return ApiResponse<RideRequestDto>.FailureResponse("Invalid departure time.");
 
     if (request.SeatsNeeded < 1 || request.SeatsNeeded > 20)
-    {
-      return ApiResponse<RideRequestDto>.FailureResponse(
-          "Seats needed must be between 1 and 20.");
-    }
+      return ApiResponse<RideRequestDto>.FailureResponse("Seats needed must be between 1 and 20.");
 
-    if (request.TimeToleranceMinutes < 0 ||
-        request.TimeToleranceMinutes > 120)
-    {
-      return ApiResponse<RideRequestDto>.FailureResponse(
-          "Time tolerance must be 0–120 minutes.");
-    }
+    if (request.TimeToleranceMinutes < 0 || request.TimeToleranceMinutes > 120)
+      return ApiResponse<RideRequestDto>.FailureResponse("Time tolerance must be 0–120 minutes.");
 
     var entity = new RideRequest
     {
@@ -75,228 +69,161 @@ public class RideRequestService : IRideRequestService
       SeatsNeeded = request.SeatsNeeded,
       GenderPreference = request.GenderPreference,
       TimeToleranceMinutes =
-            request.TimeToleranceMinutes <= 0
-                ? 15
-                : request.TimeToleranceMinutes,
+            request.TimeToleranceMinutes <= 0 ? 15 : request.TimeToleranceMinutes,
       Status = RideRequestStatus.Open,
       Notes = request.Notes,
       CreatedAt = DateTime.UtcNow
     };
 
     _db.RideRequests.Add(entity);
-
     await _db.SaveChangesAsync();
-
     entity.Route = route;
-
-    // ============================================================
-    // AUTO MATCHING
-    // ============================================================
-    // Matching automatically runs after the ride request is created.
-    //
-    // IMPORTANT:
-    // Previously exceptions were silently ignored with:
-    //
-    // catch { }
-    //
-    // That made it impossible to know why matching was returning
-    // "0 matches".
-    //
-    // Now we log the actual exception in Visual Studio Output/Console.
-    // ============================================================
 
     try
     {
       _log.LogInformation(
           "Starting automatic matching for RideRequest {RequestId}. Route: {RouteId}, User: {UserId}",
-          entity.Id,
-          entity.RouteId,
-          entity.UserId);
+          entity.Id, entity.RouteId, entity.UserId);
 
       var matches = await _matching.FindMatchesAsync(entity);
 
       _log.LogInformation(
           "Automatic matching completed for RideRequest {RequestId}. Matches found: {MatchCount}",
-          entity.Id,
-          matches?.Count ?? 0);
+          entity.Id, matches?.Count ?? 0);
+
+      if (matches != null && matches.Count > 0)
+      {
+        var pSrc = route.SourceAddress ?? "pickup";
+        var pDst = route.DestinationAddress ?? "dropoff";
+
+        foreach (var m in matches
+            .GroupBy(x => x.MatchedUserId)
+            .Select(g => g.OrderByDescending(x => x.MatchScore).First()))
+        {
+          await NotifyDriverAsync(
+              m.MatchedUserId,
+              "NewMatch",
+              "New ride match",
+              $"A passenger nearby requested a ride ({pSrc} → {pDst}). Open matches to respond.",
+              null,
+              m.MatchId);
+        }
+      }
     }
     catch (Exception ex)
     {
-      _log.LogError(
-          ex,
+      _log.LogError(ex,
           "MATCHING FAILED for RideRequest {RequestId}. Route: {RouteId}, User: {UserId}",
-          entity.Id,
-          entity.RouteId,
-          entity.UserId);
+          entity.Id, entity.RouteId, entity.UserId);
     }
 
-    return ApiResponse<RideRequestDto>.SuccessResponse(
-        Map(entity),
-        "Ride request created.");
+    return ApiResponse<RideRequestDto>.SuccessResponse(Map(entity), "Ride request created.");
   }
 
-  public async Task<ApiResponse<List<RideRequestDto>>> GetMyAsync(
-      Guid userId)
+  public async Task<ApiResponse<List<RideRequestDto>>> GetMyAsync(Guid userId)
   {
     var list = await _db.RideRequests
         .Include(r => r.Route)
         .Include(r => r.Matches.Where(m => !m.IsDeleted))
-        .Where(r =>
-            r.UserId == userId &&
-            !r.IsDeleted)
+        .Where(r => r.UserId == userId && !r.IsDeleted)
         .OrderByDescending(r => r.CreatedAt)
         .ToListAsync();
 
-    return ApiResponse<List<RideRequestDto>>.SuccessResponse(
-        list.Select(Map).ToList());
+    return ApiResponse<List<RideRequestDto>>.SuccessResponse(list.Select(Map).ToList());
   }
 
-  public async Task<ApiResponse<RideRequestDto>> GetByIdAsync(
-      Guid id,
-      Guid userId,
-      bool isAdmin)
+  public async Task<ApiResponse<RideRequestDto>> GetByIdAsync(Guid id, Guid userId, bool isAdmin)
   {
     var entity = await _db.RideRequests
         .Include(r => r.Route)
         .Include(r => r.Matches.Where(m => !m.IsDeleted))
-        .FirstOrDefaultAsync(r =>
-            r.Id == id &&
-            !r.IsDeleted);
+        .FirstOrDefaultAsync(r => r.Id == id && !r.IsDeleted);
 
     if (entity == null)
-    {
-      return ApiResponse<RideRequestDto>.FailureResponse(
-          "Request not found.");
-    }
+      return ApiResponse<RideRequestDto>.FailureResponse("Request not found.");
 
     if (!isAdmin && entity.UserId != userId)
-    {
-      return ApiResponse<RideRequestDto>.FailureResponse(
-          "Not allowed.");
-    }
+      return ApiResponse<RideRequestDto>.FailureResponse("Not allowed.");
 
-    return ApiResponse<RideRequestDto>.SuccessResponse(
-        Map(entity));
+    return ApiResponse<RideRequestDto>.SuccessResponse(Map(entity));
   }
 
-  public async Task<ApiResponse> CancelAsync(
-      Guid id,
-      Guid userId)
+  public async Task<ApiResponse> CancelAsync(Guid id, Guid userId)
   {
     var entity = await _db.RideRequests
-        .FirstOrDefaultAsync(r =>
-            r.Id == id &&
-            !r.IsDeleted);
+        .FirstOrDefaultAsync(r => r.Id == id && !r.IsDeleted);
 
     if (entity == null)
-    {
-      return ApiResponse.FailureResponse(
-          "Request not found.");
-    }
+      return ApiResponse.FailureResponse("Request not found.");
 
     if (entity.UserId != userId)
-    {
-      return ApiResponse.FailureResponse(
-          "Not allowed.");
-    }
+      return ApiResponse.FailureResponse("Not allowed.");
 
     entity.Status = RideRequestStatus.Cancelled;
     entity.UpdatedAt = DateTime.UtcNow;
-
     await _db.SaveChangesAsync();
 
-    return ApiResponse.SuccessResponse(
-        "Request cancelled.");
+    return ApiResponse.SuccessResponse("Request cancelled.");
   }
 
-  public async Task<ApiResponse<List<MatchResultDto>>> RunMatchingAsync(
-      Guid requestId,
-      Guid userId)
+  public async Task<ApiResponse<List<MatchResultDto>>> RunMatchingAsync(Guid requestId, Guid userId)
   {
     var entity = await _db.RideRequests
         .Include(r => r.Route)
         .Include(r => r.User)
-        .FirstOrDefaultAsync(r =>
-            r.Id == requestId &&
-            !r.IsDeleted);
+        .FirstOrDefaultAsync(r => r.Id == requestId && !r.IsDeleted);
 
     if (entity == null)
-    {
-      return ApiResponse<List<MatchResultDto>>.FailureResponse(
-          "Request not found.");
-    }
+      return ApiResponse<List<MatchResultDto>>.FailureResponse("Request not found.");
 
     if (entity.UserId != userId)
-    {
-      return ApiResponse<List<MatchResultDto>>.FailureResponse(
-          "Not allowed.");
-    }
+      return ApiResponse<List<MatchResultDto>>.FailureResponse("Not allowed.");
 
     if (entity.Status == RideRequestStatus.Cancelled)
-    {
-      return ApiResponse<List<MatchResultDto>>.FailureResponse(
-          "Request is cancelled.");
-    }
+      return ApiResponse<List<MatchResultDto>>.FailureResponse("Request is cancelled.");
 
     var matches = await _matching.FindMatchesAsync(entity);
 
-    // Notify each matched DRIVER that a passenger is interested
-    foreach (var m in matches)
+    if (matches != null && matches.Count > 0)
     {
-      try
+      var pSrc = entity.Route?.SourceAddress ?? "pickup";
+      var pDst = entity.Route?.DestinationAddress ?? "dropoff";
+
+      foreach (var m in matches
+          .GroupBy(x => x.MatchedUserId)
+          .Select(g => g.OrderByDescending(x => x.MatchScore).First()))
       {
-        await _notifications.CreateForUserAsync(
+        await NotifyDriverAsync(
             m.MatchedUserId,
-            NotificationType.NewMatch,
+            "NewMatch",
             "New ride match",
-            $"A passenger matched your route ({m.MatchedRouteSource} → {m.MatchedRouteDestination}). Score: {m.MatchScore}.",
-            m.MatchId,
-            "/app/notifications");
-      }
-      catch (Exception ex)
-      {
-        _log.LogWarning(
-            ex,
-            "Failed to send new-match notification for Match {MatchId}",
+            $"A passenger nearby requested a ride ({pSrc} → {pDst}). Open matches to respond.",
+            null,
             m.MatchId);
       }
     }
 
     return ApiResponse<List<MatchResultDto>>.SuccessResponse(
         matches.ToList(),
-        matches.Count == 0
-            ? "No matches found."
-            : $"Found {matches.Count} match(es).");
+        matches.Count == 0 ? "No matches found." : $"Found {matches.Count} match(es).");
   }
 
-  public async Task<ApiResponse<List<MatchResultDto>>> GetMatchesAsync(
-      Guid requestId,
-      Guid userId)
+  public async Task<ApiResponse<List<MatchResultDto>>> GetMatchesAsync(Guid requestId, Guid userId)
   {
     var entity = await _db.RideRequests
-        .FirstOrDefaultAsync(r =>
-            r.Id == requestId &&
-            !r.IsDeleted);
+        .FirstOrDefaultAsync(r => r.Id == requestId && !r.IsDeleted);
 
     if (entity == null)
-    {
-      return ApiResponse<List<MatchResultDto>>.FailureResponse(
-          "Request not found.");
-    }
+      return ApiResponse<List<MatchResultDto>>.FailureResponse("Request not found.");
 
     if (entity.UserId != userId)
-    {
-      return ApiResponse<List<MatchResultDto>>.FailureResponse(
-          "Not allowed.");
-    }
+      return ApiResponse<List<MatchResultDto>>.FailureResponse("Not allowed.");
 
     var matches = await _db.RideMatches
         .Include(m => m.MatchedUser)
         .Include(m => m.Vehicle)
         .Include(m => m.MatchedRoute)
-        .Where(m =>
-            m.RideRequestId == requestId &&
-            !m.IsDeleted)
+        .Where(m => m.RideRequestId == requestId && !m.IsDeleted)
         .OrderByDescending(m => m.MatchScore)
         .ToListAsync();
 
@@ -305,55 +232,31 @@ public class RideRequestService : IRideRequestService
       MatchId = m.Id,
       RideRequestId = m.RideRequestId,
       MatchedUserId = m.MatchedUserId,
-
       MatchedUserName =
             m.MatchedUser != null
                 ? $"{m.MatchedUser.FirstName} {m.MatchedUser.LastName[0]}."
                 : "",
-
-      IsVerified =
-            m.MatchedUser?.IsVerified ?? false,
-
-      Gender =
-            m.MatchedUser?.Gender.ToString() ?? "",
-
-      VehicleId =
-            m.VehicleId,
-
-      VehicleInfo =
-            m.Vehicle != null
-                ? $"{m.Vehicle.Make} {m.Vehicle.Model}"
-                : null,
-
-      SeatingCapacity =
-            m.Vehicle?.SeatingCapacity,
-
-      MatchedRouteSource =
-            m.MatchedRoute?.SourceAddress,
-
-      MatchedRouteDestination =
-            m.MatchedRoute?.DestinationAddress,
-
-      MatchedDepartureTime =
-            m.MatchedRoute?.PreferredDepartureTime
-                .ToString("HH:mm"),
-
-      MatchScore =
-            m.MatchScore,
-
-      ScoreBreakdown =
-            m.ScoreBreakdown,
-
-      Status =
-            m.Status.ToString()
-
+      IsVerified = m.MatchedUser?.IsVerified ?? false,
+      Gender = m.MatchedUser?.Gender.ToString() ?? "",
+      VehicleId = m.VehicleId,
+      VehicleInfo = m.Vehicle != null ? $"{m.Vehicle.Make} {m.Vehicle.Model}" : null,
+      SeatingCapacity = m.Vehicle?.SeatingCapacity,
+      MatchedRouteSource = m.MatchedRoute?.SourceAddress,
+      MatchedRouteDestination = m.MatchedRoute?.DestinationAddress,
+      MatchedDepartureTime = m.MatchedRoute?.PreferredDepartureTime.ToString("HH:mm"),
+      MatchScore = m.MatchScore,
+      ScoreBreakdown = m.ScoreBreakdown,
+      Status = m.Status.ToString()
     }).ToList();
 
-    return ApiResponse<List<MatchResultDto>>
-        .SuccessResponse(dtos);
+    return ApiResponse<List<MatchResultDto>>.SuccessResponse(dtos);
   }
 
-  public async Task<ApiResponse> RespondToMatchAsync(
+  /// <summary>
+  /// Accept: mark match Accepted, then CreateFromMatchAsync (S3 join if driver locked).
+  /// Return the created/joined RideId to the frontend.
+  /// </summary>
+  public async Task<ApiResponse<RespondToMatchResultDto>> RespondToMatchAsync(
       Guid matchId,
       Guid userId,
       bool accept)
@@ -361,142 +264,203 @@ public class RideRequestService : IRideRequestService
     var match = await _db.RideMatches
         .Include(m => m.RideRequest)
             .ThenInclude(r => r!.Route)
-        .FirstOrDefaultAsync(m =>
-            m.Id == matchId &&
-            !m.IsDeleted);
+        .FirstOrDefaultAsync(m => m.Id == matchId && !m.IsDeleted);
 
     if (match == null)
-    {
-      return ApiResponse.FailureResponse(
-          "Match not found.");
-    }
+      return ApiResponse<RespondToMatchResultDto>.FailureResponse("Match not found.");
 
     if (match.RideRequest.UserId != userId)
-    {
-      return ApiResponse.FailureResponse(
-          "Not allowed.");
-    }
+      return ApiResponse<RespondToMatchResultDto>.FailureResponse("Not allowed.");
 
     if (match.Status != MatchStatus.Pending)
+      return ApiResponse<RespondToMatchResultDto>.FailureResponse("Match is no longer pending.");
+
+    if (!accept)
     {
-      return ApiResponse.FailureResponse(
-          "Match is no longer pending.");
+      match.Status = MatchStatus.Rejected;
+      match.UpdatedAt = DateTime.UtcNow;
+      await _db.SaveChangesAsync();
+
+      return ApiResponse<RespondToMatchResultDto>.SuccessResponse(
+          new RespondToMatchResultDto
+          {
+            RideId = Guid.Empty,
+            IsSharedTrip = false
+          },
+          "Match rejected.");
     }
 
-    match.Status =
-        accept
-            ? MatchStatus.Accepted
-            : MatchStatus.Rejected;
-
+    match.Status = MatchStatus.Accepted;
     match.UpdatedAt = DateTime.UtcNow;
+    match.RideRequest.Status = RideRequestStatus.Matched;
 
-    Guid? createdRideId = null;
+    var others = await _db.RideMatches
+        .Where(m =>
+            m.RideRequestId == match.RideRequestId &&
+            m.Id != matchId &&
+            m.Status == MatchStatus.Pending &&
+            !m.IsDeleted)
+        .ToListAsync();
 
-    if (accept)
+    foreach (var o in others)
     {
-      match.RideRequest.Status =
-          RideRequestStatus.Matched;
-
-      var others = await _db.RideMatches
-          .Where(m =>
-              m.RideRequestId == match.RideRequestId &&
-              m.Id != matchId &&
-              m.Status == MatchStatus.Pending &&
-              !m.IsDeleted)
-          .ToListAsync();
-
-      foreach (var o in others)
-      {
-        o.Status = MatchStatus.Expired;
-        o.UpdatedAt = DateTime.UtcNow;
-      }
-
-      if (!await _db.Rides.AnyAsync(r =>
-              r.RideMatchId == matchId &&
-              !r.IsDeleted))
-      {
-        var route = match.RideRequest.Route;
-
-        var rideId = Guid.NewGuid();
-
-        createdRideId = rideId;
-
-        _db.Rides.Add(new Ride
-        {
-          Id = rideId,
-          RideRequestId = match.RideRequestId,
-          RideMatchId = match.Id,
-          RouteId = route.Id,
-          VehicleId = match.VehicleId,
-          TravelDate = match.RideRequest.TravelDate,
-          ScheduledDepartureTime =
-                match.RideRequest.PreferredDepartureTime,
-          Status = RideStatus.Matched,
-          CreatedAt = DateTime.UtcNow
-        });
-
-        _db.RideParticipants.Add(
-            new RideParticipant
-            {
-              Id = Guid.NewGuid(),
-              RideId = rideId,
-              UserId = match.RideRequest.UserId,
-              Role = ParticipantRole.Passenger,
-              CreatedAt = DateTime.UtcNow
-            });
-
-        _db.RideParticipants.Add(
-            new RideParticipant
-            {
-              Id = Guid.NewGuid(),
-              RideId = rideId,
-              UserId = match.MatchedUserId,
-              Role = ParticipantRole.Driver,
-              CreatedAt = DateTime.UtcNow
-            });
-
-        _db.RideHistories.Add(
-            new RideHistory
-            {
-              Id = Guid.NewGuid(),
-              RideId = rideId,
-              FromStatus = RideStatus.Requested,
-              ToStatus = RideStatus.Matched,
-              ChangedByUserId = userId,
-              Note = "Passenger accepted match",
-              ChangedAt = DateTime.UtcNow,
-              CreatedAt = DateTime.UtcNow
-            });
-      }
+      o.Status = MatchStatus.Expired;
+      o.UpdatedAt = DateTime.UtcNow;
     }
 
     await _db.SaveChangesAsync();
 
-    if (accept)
+    // CRITICAL — prevents DbUpdateConcurrencyException on JoinLockedRideAsync.
+    _db.ChangeTracker.Clear();
+
+    var rideResult = await _rides.CreateFromMatchAsync(userId, matchId);
+
+    Guid? rideId = rideResult.Success ? rideResult.Data?.Id : null;
+
+    var joined = rideResult.Success &&
+                 (string.Equals(rideResult.Message, "Joined shared ride.", StringComparison.OrdinalIgnoreCase)
+                  || (rideResult.Message?.Contains("Joined shared", StringComparison.OrdinalIgnoreCase) ?? false));
+
+    _log.LogInformation(
+        "RespondToMatch Accept: Match={MatchId}, RideSuccess={Ok}, Message={Msg}, RideId={RideId}, JoinedShared={Joined}",
+        matchId, rideResult.Success, rideResult.Message, rideId, joined);
+
+    if (!rideResult.Success)
     {
-      try
-      {
-        await _notifications.CreateForUserAsync(
-            match.MatchedUserId,
-            NotificationType.MatchAccepted,
-            "Passenger accepted your match",
-            "Open My Rides → Upcoming and Confirm the ride.",
-            createdRideId,
-            "/app/rides/lifecycle");
-      }
-      catch (Exception ex)
-      {
-        _log.LogWarning(
-            ex,
-            "Failed to send match-accepted notification for Match {MatchId}",
-            matchId);
-      }
+      _log.LogWarning("CreateFromMatchAsync failed after accept: {Msg}", rideResult.Message);
+
+      return ApiResponse<RespondToMatchResultDto>.FailureResponse(
+          rideResult.Message ?? "Match accepted but ride could not be created/joined.");
     }
 
-    return ApiResponse.SuccessResponse(
-        accept
-            ? "Match accepted. Driver notified."
-            : "Match rejected.");
+    if (!rideId.HasValue || rideId.Value == Guid.Empty)
+    {
+      _log.LogError(
+          "CreateFromMatchAsync succeeded but returned no valid RideId for Match {MatchId}",
+          matchId);
+
+      return ApiResponse<RespondToMatchResultDto>.FailureResponse(
+          "Ride operation succeeded but no valid Ride ID was returned.");
+    }
+
+    var src = match.RideRequest?.Route?.SourceAddress ?? "pickup";
+    var dst = match.RideRequest?.Route?.DestinationAddress ?? "dropoff";
+
+    await MarkDriverNewMatchesReadAsync(match.MatchedUserId);
+
+    if (joined)
+    {
+      await NotifyDriverAsync(
+          match.MatchedUserId,
+          "MatchAccepted",
+          "Passenger joined shared ride",
+          $"A passenger joined your active shared trip ({src} → {dst}).",
+          rideId,
+          match.Id);
+    }
+    else
+    {
+      await NotifyDriverAsync(
+          match.MatchedUserId,
+          "MatchAccepted",
+          "Match accepted",
+          $"Passenger accepted your match ({src} → {dst}). Open My Rides to confirm.",
+          rideId,
+          match.Id);
+    }
+
+    return ApiResponse<RespondToMatchResultDto>.SuccessResponse(
+        new RespondToMatchResultDto
+        {
+          RideId = rideId.Value,
+          IsSharedTrip = joined
+        },
+        joined
+            ? "Joined shared ride. Driver notified."
+            : "Match accepted. Ride created. Driver notified.");
+  }
+
+  private async Task MarkDriverNewMatchesReadAsync(Guid driverId)
+  {
+    try
+    {
+      var list = await _db.Set<AppNotification>()
+          .Where(n => n.UserId == driverId && !n.IsRead)
+          .ToListAsync();
+
+      var changed = false;
+      foreach (var n in list)
+      {
+        var typeStr = n.Type.ToString();
+        var title = n.Title ?? "";
+        if (typeStr.Contains("NewMatch", StringComparison.OrdinalIgnoreCase) ||
+            title.Contains("New ride match", StringComparison.OrdinalIgnoreCase) ||
+            title.Contains("NewMatch", StringComparison.OrdinalIgnoreCase))
+        {
+          n.IsRead = true;
+          changed = true;
+        }
+      }
+
+      if (changed)
+        await _db.SaveChangesAsync();
+    }
+    catch (Exception ex)
+    {
+      _log.LogWarning(ex, "Could not mark old NewMatch read for driver {DriverId}", driverId);
+    }
+  }
+
+  private async Task NotifyDriverAsync(
+      Guid driverId,
+      string type,
+      string title,
+      string message,
+      Guid? rideId,
+      Guid? matchId)
+  {
+    try
+    {
+      NotificationType notifType = NotificationType.NewMatch;
+      if (string.Equals(type, "MatchAccepted", StringComparison.OrdinalIgnoreCase))
+        notifType = NotificationType.MatchAccepted;
+
+      await _notifications.CreateForUserAsync(
+          driverId,
+          notifType,
+          title,
+          message,
+          rideId ?? matchId,
+          rideId.HasValue ? $"/app/rides/lifecycle/{rideId}" : "/app/rides/lifecycle");
+    }
+    catch (Exception ex)
+    {
+      _log.LogWarning(ex, "DB notification failed for driver {DriverId}", driverId);
+    }
+
+    try
+    {
+      await _hub.Clients
+          .Group(RideHub.UserGroup(driverId))
+          .SendAsync("ReceiveUserNotification", new
+          {
+            type,
+            title,
+            message,
+            body = message,
+            rideId,
+            matchId,
+            at = DateTime.UtcNow
+          });
+
+      _log.LogInformation(
+          "SignalR ReceiveUserNotification sent to driver {DriverId} type={Type}",
+          driverId, type);
+    }
+    catch (Exception ex)
+    {
+      _log.LogWarning(ex, "SignalR notify failed for driver {DriverId}", driverId);
+    }
   }
 
   private static RideRequestDto Map(RideRequest r) => new()
@@ -504,50 +468,20 @@ public class RideRequestService : IRideRequestService
     Id = r.Id,
     UserId = r.UserId,
     RouteId = r.RouteId,
-
-    SourceAddress =
-          r.Route?.SourceAddress ?? "",
-
-    DestinationAddress =
-          r.Route?.DestinationAddress ?? "",
-
-    SourceLatitude =
-          r.Route?.SourceLatitude ?? 0,
-
-    SourceLongitude =
-          r.Route?.SourceLongitude ?? 0,
-
-    DestinationLatitude =
-          r.Route?.DestinationLatitude ?? 0,
-
-    DestinationLongitude =
-          r.Route?.DestinationLongitude ?? 0,
-
-    TravelDate =
-          r.TravelDate,
-
-    PreferredDepartureTime =
-          r.PreferredDepartureTime.ToString("HH:mm"),
-
-    SeatsNeeded =
-          r.SeatsNeeded,
-
-    GenderPreference =
-          r.GenderPreference.ToString(),
-
-    TimeToleranceMinutes =
-          r.TimeToleranceMinutes,
-
-    Status =
-          r.Status.ToString(),
-
-    Notes =
-          r.Notes,
-
-    CreatedAt =
-          r.CreatedAt,
-
-    MatchCount =
-          r.Matches?.Count(m => !m.IsDeleted) ?? 0
+    SourceAddress = r.Route?.SourceAddress ?? "",
+    DestinationAddress = r.Route?.DestinationAddress ?? "",
+    SourceLatitude = r.Route?.SourceLatitude ?? 0,
+    SourceLongitude = r.Route?.SourceLongitude ?? 0,
+    DestinationLatitude = r.Route?.DestinationLatitude ?? 0,
+    DestinationLongitude = r.Route?.DestinationLongitude ?? 0,
+    TravelDate = r.TravelDate,
+    PreferredDepartureTime = r.PreferredDepartureTime.ToString("HH:mm"),
+    SeatsNeeded = r.SeatsNeeded,
+    GenderPreference = r.GenderPreference.ToString(),
+    TimeToleranceMinutes = r.TimeToleranceMinutes,
+    Status = r.Status.ToString(),
+    Notes = r.Notes,
+    CreatedAt = r.CreatedAt,
+    MatchCount = r.Matches?.Count(m => !m.IsDeleted) ?? 0
   };
 }

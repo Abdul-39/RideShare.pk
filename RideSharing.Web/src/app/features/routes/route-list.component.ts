@@ -1,123 +1,202 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
 
+/** Polished glass My Routes list */
 @Component({
   selector: 'app-route-list',
   standalone: true,
   imports: [CommonModule, RouterLink],
   template: `
-    <div class="rs-page">
-      <header class="head">
-        <div>
-          <div class="chips">
-            <span class="chip">Daily Repeat Routes</span>
-            <span class="chip gold">Core Commuter Schedule</span>
-          </div>
-          <h1>My Routes</h1>
-          <p class="sub">Automated schedule for university and office corridors in Pakistan.</p>
-        </div>
-        <a routerLink="/app/routes/add" class="btn primary">+ Publish Repeat Route</a>
-      </header>
-
-      @if (err()) { <p class="err">{{ err() }}</p> }
-      @if (loading()) { <p class="muted">Loading routes…</p> }
-
-      <div class="grid">
-        @for (r of routes(); track r.id) {
-          <article class="card">
-            <div class="top">
-              <span class="badge">{{ roleBadge(r) }}</span>
-              <span class="id">ID: {{ shortId(r.id) }}</span>
-              <span class="fare">{{ fareLabel(r) }}</span>
-            </div>
-            <h2>{{ r.sourceAddress || 'Source' }} → {{ r.destinationAddress || 'Destination' }}</h2>
-            <div class="stops">
-              <div class="stop"><span class="g"></span>{{ r.sourceAddress || '—' }}</div>
-              <div class="stop"><span class="d"></span>{{ r.destinationAddress || '—' }}</div>
-            </div>
-            <p class="time">
-              🕒 {{ formatTime(r.preferredDepartureTime) }}
-              · ±{{ r.maximumTimeToleranceMinutes ?? r.timeToleranceMinutes ?? 15 }} min
-            </p>
-            <div class="days">
-              @for (day of week; track day.key) {
-                <span class="day" [class.on]="isDayOn(r, day.key)">{{ day.label }}</span>
-              }
-            </div>
-            <div class="actions">
-              <a class="link" [routerLink]="['/app/routes/edit', r.id]">Edit</a>
-              <button type="button" class="link danger" (click)="remove(r)">Delete</button>
-            </div>
-          </article>
-        } @empty {
-          @if (!loading()) {
-            <div class="empty card">
-              <h3>No routes yet</h3>
-              <p class="muted">Publish your home → campus / office corridor once. Matching uses it every day.</p>
-              <a routerLink="/app/routes/add" class="btn primary">Publish route</a>
-            </div>
-          }
-        }
+<div class="page">
+  <header class="head">
+    <div class="head-text">
+      <div class="chips">
+        <span class="chip">Daily Repeat Routes</span>
+        <span class="chip gold">Core Commuter Schedule</span>
       </div>
+      <h1>My Routes</h1>
+      <p class="sub">Automated schedule for university and office corridors in Pakistan.</p>
     </div>
+    <a routerLink="/app/routes/add" class="btn-add">+ Publish Route</a>
+  </header>
+
+  @if (err()) { <p class="err">{{ err() }}</p> }
+  @if (loading()) { <p class="muted">Loading routes…</p> }
+
+  <div class="grid">
+    @for (r of routes(); track r.id) {
+      <article class="card">
+        <div class="top">
+          <span class="badge">{{ roleBadge(r) }}</span>
+          <span class="id">{{ shortId(r.id) }}</span>
+          <span class="tag">Corridor</span>
+        </div>
+
+        <div class="route-block">
+          <div class="line">
+            <span class="pin start"></span>
+            <div>
+              <small>From</small>
+              <strong title="{{ r.sourceAddress }}">{{ shortAddr(r.sourceAddress, 'Source') }}</strong>
+            </div>
+          </div>
+          <div class="line">
+            <span class="pin end"></span>
+            <div>
+              <small>To</small>
+              <strong title="{{ r.destinationAddress }}">{{ shortAddr(r.destinationAddress, 'Destination') }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <p class="time">
+          <span class="clock">🕒</span>
+          {{ formatTime(r.preferredDepartureTime) }}
+          · ±{{ r.maximumTimeToleranceMinutes ?? r.timeToleranceMinutes ?? 15 }} min
+        </p>
+
+        <div class="days">
+          @for (day of week; track day.key) {
+            <span class="day" [class.on]="isDayOn(r, day.key)">{{ day.label }}</span>
+          }
+        </div>
+
+        <div class="actions">
+          <a class="btn-edit" [routerLink]="['/app/routes/edit', r.id]">Edit</a>
+          <button type="button" class="btn-del" (click)="remove(r)">Delete</button>
+        </div>
+      </article>
+    } @empty {
+      @if (!loading()) {
+        <div class="empty card">
+          <div class="eico">📍</div>
+          <h3>No routes yet</h3>
+          <p class="muted">Publish your home → campus / office corridor once — matching uses it daily.</p>
+          <a routerLink="/app/routes/add" class="btn-add">+ Publish Route</a>
+        </div>
+      }
+    }
+  </div>
+</div>
   `,
   styles: [`
-    .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; margin-bottom: 1.1rem; }
-    .chips { display: flex; gap: 0.4rem; margin-bottom: 0.4rem; flex-wrap: wrap; }
-    .chip {
-      font-size: 0.72rem; font-weight: 800; padding: 0.28rem 0.7rem; border-radius: 999px;
-      background: #e8f8f1; color: #0b7f58;
-    }
-    .chip.gold { background: #fff7cc; color: #a16207; }
-    h1 { margin: 0; font-size: 1.45rem; font-weight: 800; color: #0f172a; }
-    .sub { margin: 0.3rem 0 0; color: #64748b; font-size: 0.9rem; }
-    .btn {
-      display: inline-flex; align-items: center; min-height: 44px; padding: 0.5rem 1.1rem;
-      border-radius: 999px; font-weight: 800; font-size: 0.88rem; text-decoration: none; border: none; cursor: pointer;
-    }
-    .btn.primary { background: #0d9f6e; color: #fff; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; }
-    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
-    .card {
-      background: #fff; border: 1px solid #b7ebc9; border-radius: 16px; padding: 1.1rem 1.15rem;
-      box-shadow: 0 6px 18px rgba(15,23,42,0.04);
-    }
-    .top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-bottom: 0.45rem; }
-    .badge {
-      font-size: 0.68rem; font-weight: 800; padding: 0.22rem 0.55rem; border-radius: 999px;
-      background: #e8f8f1; color: #0b7f58;
-    }
-    .id { font-size: 0.75rem; color: #94a3b8; margin-right: auto; }
-    .fare { font-weight: 800; color: #0d9f6e; font-size: 0.95rem; }
-    h2 { margin: 0 0 0.55rem; font-size: 1.05rem; font-weight: 800; color: #0f172a; line-height: 1.35; }
-    .stops { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.5rem; }
-    .stop { display: flex; align-items: flex-start; gap: 0.45rem; font-size: 0.88rem; color: #334155; }
-    .g, .d { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; }
-    .g { background: #0d9f6e; }
-    .d { background: #e11d48; }
-    .time { margin: 0 0 0.65rem; font-size: 0.85rem; color: #64748b; }
-    .days { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.75rem; }
-    .day {
-      width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
-      font-size: 0.7rem; font-weight: 800; background: #f1f5f9; color: #94a3b8;
-    }
-    .day.on { background: #0d9f6e; color: #fff; }
-    .actions { display: flex; gap: 0.85rem; }
-    .link {
-      background: none; border: none; color: #0d9f6e; font-weight: 700; font-size: 0.85rem;
-      cursor: pointer; padding: 0; text-decoration: none;
-    }
-    .link.danger { color: #e11d48; }
-    .empty { text-align: center; padding: 2rem 1rem; grid-column: 1 / -1; }
-    .muted { color: #64748b; }
-    .err { color: #e11d48; }
+.page{max-width:1100px}
+.head{
+  display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;
+  margin-bottom:1.15rem;flex-wrap:wrap;
+}
+.chips{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.5rem}
+.chip{
+  display:inline-flex;align-items:center;min-height:28px;padding:0 .75rem;border-radius:999px;
+  background:rgba(18,183,106,.12);color:#0d9f6e;font-size:.72rem;font-weight:800;
+}
+.chip.gold{background:rgba(245,158,11,.14);color:#b45309}
+h1{margin:0;font-size:1.5rem;font-weight:800;letter-spacing:-.02em;color:#0f172a}
+.sub{margin:.3rem 0 0;color:#64748b;font-size:.9rem;max-width:32rem;line-height:1.45}
+.btn-add{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-height:48px;padding:0 1.35rem;border-radius:999px;
+  background:linear-gradient(180deg,#34d399,#12b76a);color:#fff;
+  font-weight:800;font-size:.9rem;text-decoration:none;flex-shrink:0;
+  box-shadow:0 8px 20px rgba(18,183,106,.35);
+  white-space:nowrap;
+}
+.btn-add:active{transform:scale(.98)}
+
+.grid{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;
+}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+
+.card{
+  background:rgba(255,255,255,.88);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border:1px solid rgba(255,255,255,.95);
+  border-radius:20px;padding:1.15rem 1.2rem;
+  box-shadow:0 12px 36px rgba(15,23,42,.08);
+  display:flex;flex-direction:column;min-height:0;
+  transition:transform .15s ease,box-shadow .15s ease;
+}
+.card:hover{transform:translateY(-2px);box-shadow:0 16px 44px rgba(15,23,42,.11)}
+
+.top{display:flex;align-items:center;gap:.45rem;margin-bottom:.85rem;flex-wrap:wrap}
+.badge{
+  font-size:.68rem;font-weight:800;padding:.28rem .6rem;border-radius:999px;
+  background:rgba(18,183,106,.12);color:#0d9f6e;text-transform:capitalize;
+}
+.id{font-size:.72rem;color:#94a3b8;font-weight:600;font-family:ui-monospace,monospace}
+.tag{margin-left:auto;font-size:.78rem;font-weight:800;color:#12b76a}
+
+.route-block{display:flex;flex-direction:column;gap:.65rem;margin-bottom:.75rem}
+.line{display:flex;gap:.65rem;align-items:flex-start}
+.pin{
+  width:12px;height:12px;border-radius:50%;margin-top:.35rem;flex-shrink:0;
+}
+.pin.start{background:#12b76a;box-shadow:0 0 0 4px rgba(18,183,106,.18)}
+.pin.end{background:#f04438;box-shadow:0 0 0 4px rgba(240,68,56,.15)}
+.line small{display:block;font-size:.68rem;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:.04em}
+.line strong{
+  display:block;font-size:.92rem;font-weight:700;color:#0f172a;line-height:1.35;
+  /* clamp long OSM addresses */
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+
+.time{
+  display:flex;align-items:center;gap:.35rem;margin:0 0 .75rem;
+  font-size:.85rem;color:#64748b;font-weight:600;
+}
+.clock{font-size:.9rem}
+
+.days{display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:1rem}
+.day{
+  width:32px;height:32px;border-radius:10px;display:grid;place-items:center;
+  font-size:.72rem;font-weight:800;color:#94a3b8;
+  background:rgba(241,245,249,.9);border:1px solid rgba(15,23,42,.04);
+}
+.day.on{
+  color:#fff;
+  background:linear-gradient(145deg,#34d399,#12b76a);
+  box-shadow:0 4px 10px rgba(18,183,106,.3);
+  border-color:transparent;
+}
+
+.actions{display:flex;gap:.5rem;margin-top:auto;padding-top:.25rem}
+.btn-edit,.btn-del{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-height:40px;padding:0 1rem;border-radius:12px;
+  font-weight:800;font-size:.82rem;cursor:pointer;text-decoration:none;
+  border:none;line-height:1;
+}
+.btn-edit{
+  background:rgba(18,183,106,.12);color:#0d9f6e;
+}
+.btn-edit:hover{background:rgba(18,183,106,.2)}
+.btn-del{
+  background:rgba(225,29,72,.1);color:#e11d48;
+}
+.btn-del:hover{background:rgba(225,29,72,.18)}
+
+.empty{text-align:center;padding:2.5rem 1.25rem;grid-column:1/-1}
+.eico{font-size:2rem;margin-bottom:.4rem}
+.empty h3{margin:.2rem 0;font-size:1.1rem}
+.empty p{margin:0 0 1rem}
+.muted{color:#64748b}
+.err{
+  color:#be123c;background:rgba(255,241,242,.95);border:1px solid #fecdd3;
+  border-radius:12px;padding:.6rem .85rem;font-size:.88rem;margin-bottom:.85rem;
+}
+@media(max-width:640px){
+  .btn-add{width:100%}
+  .head{flex-direction:column}
+}
   `]
 })
 export class RouteListComponent implements OnInit {
   private http = inject(HttpClient);
+  private route = inject(ActivatedRoute);
   private api = (environment.apiUrl || '/api/v1').replace(/\/$/, '');
 
   routes = signal<any[]>([]);
@@ -134,7 +213,10 @@ export class RouteListComponent implements OnInit {
     { key: 'sunday', label: 'S' }
   ];
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void {
+    // Always reload when landing on list (after create/update)
+    this.route.queryParamMap.subscribe(() => this.load());
+  }
 
   load(): void {
     this.loading.set(true);
@@ -160,15 +242,14 @@ export class RouteListComponent implements OnInit {
       );
     }
     if (r[key] === true) return true;
-    // default weekdays highlight if no schedule data
-    if (!sched.length && !r.monday && ['monday','tuesday','wednesday','thursday','friday'].includes(key)) {
+    if (!sched.length && !r.monday && ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'].includes(key)) {
       return true;
     }
     return !!r[key];
   }
 
   roleBadge(r: any): string {
-    return r.roleLabel || r.routeType || 'ROUTE';
+    return r.roleLabel || r.routeType || 'Route';
   }
 
   shortId(id: string): string {
@@ -176,9 +257,12 @@ export class RouteListComponent implements OnInit {
     return id.length > 8 ? id.slice(0, 8) : id;
   }
 
-  fareLabel(r: any): string {
-    if (r.estimatedFare != null) return `Rs. ${r.estimatedFare}`;
-    return 'Corridor';
+  /** Truncate long geocoded addresses for card UI */
+  shortAddr(addr?: string, fallback = '—'): string {
+    if (!addr) return fallback;
+    const a = addr.trim();
+    if (a.length <= 90) return a;
+    return a.slice(0, 87) + '…';
   }
 
   formatTime(t?: string): string {

@@ -1,3 +1,4 @@
+
 using RideSharing.Application.DTOs.Rides;
 using RideSharing.Application.Interfaces;
 using RideSharing.Domain.Entities;
@@ -37,7 +38,11 @@ public class CorridorMatchingAdapter : IMatchingService
       ScoreBreakdown = c.MatchReasons != null
             ? string.Join(" | ", c.MatchReasons)
             : null,
-      Status = c.Status
+      Status = c.Status,
+
+      // S4 — Preserve active shared-ride offer information.
+      LockedActiveRideId = c.LockedActiveRideId,
+      IsSharedTripOffer = c.IsSharedTripOffer
     }).ToList();
   }
 
@@ -50,6 +55,10 @@ public class CorridorMatchingAdapter : IMatchingService
       CandidateDriver candidate)
   {
     // Not used by HTTP /match path when adapter is active
-    return new MatchScoreResult { IsEligible = false, RejectionReason = "Use corridor engine" };
+    return new MatchScoreResult
+    {
+      IsEligible = false,
+      RejectionReason = "Use corridor engine"
+    };
   }
 }

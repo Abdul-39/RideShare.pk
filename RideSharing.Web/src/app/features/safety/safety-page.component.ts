@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
+import { SoundService } from '../../core/services/sound.service';
 
 @Component({
   selector: 'app-safety-page',
@@ -102,63 +103,56 @@ import { environment } from '../../../environments/environment';
     </div>
   `,
   styles: [`
-    .sos-banner {
-      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem;
-      background: #fff1f2; border: 1px solid #fecdd3; border-radius: 18px;
-      padding: 1.25rem 1.35rem; margin-bottom: 1rem;
-    }
-    .chips { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.4rem; }
-    .chip {
-      font-size: 0.72rem; font-weight: 800; padding: 0.25rem 0.65rem; border-radius: 999px;
-      background: #e8f8f1; color: #0b7f58;
-    }
-    .chip.red { background: #ffe4e6; color: #be123c; }
-    .chip.gold { background: #fff7cc; color: #a16207; }
-    h1 { margin: 0; font-size: 1.35rem; font-weight: 800; color: #9f1239; }
-    h2 { margin: 0 0 0.35rem; font-size: 1.05rem; font-weight: 800; }
-    h3 { margin: 1rem 0 0.5rem; font-size: 0.95rem; font-weight: 800; }
-    .sos-banner p { margin: 0.4rem 0 0; color: #9f1239; max-width: 36rem; font-size: 0.9rem; line-height: 1.45; }
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; min-height: 46px;
-      padding: 0.55rem 1.15rem; border-radius: 999px; font-weight: 800; font-size: 0.85rem;
-      border: none; cursor: pointer;
-    }
-    .btn.sos { background: #e11d48; color: #fff; white-space: normal; text-align: center; max-width: 260px; }
-    .btn.primary { background: #0d9f6e; color: #fff; margin-top: 0.65rem; }
-    .btn:disabled { opacity: 0.6; }
-    .card {
-      background: #fff; border: 1px solid #b7ebc9; border-radius: 16px;
-      padding: 1.15rem; margin-bottom: 0.9rem;
-      box-shadow: 0 6px 18px rgba(15,23,42,0.04);
-    }
-    .pref-head { display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
-    .check {
-      display: flex; gap: 0.65rem; align-items: flex-start; padding: 0.85rem;
-      border: 1px solid #e2e8f0; border-radius: 12px; margin-bottom: 0.5rem;
-    }
-    .check strong { display: block; }
-    .check small { display: block; color: #64748b; font-size: 0.8rem; margin-top: 0.15rem; }
-    .contacts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem; margin: 0.75rem 0; }
-    @media (max-width: 900px) { .contacts { grid-template-columns: 1fr; } }
-    .contact {
-      display: flex; justify-content: space-between; gap: 0.5rem;
-      border: 1px solid #e2e8f0; border-radius: 14px; padding: 0.85rem;
-    }
-    .x { border: none; background: transparent; cursor: pointer; font-size: 1rem; }
-    .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.55rem; }
-    @media (max-width: 700px) { .row3 { grid-template-columns: 1fr; } }
-    .lbl { display: block; font-size: 0.78rem; font-weight: 700; color: #64748b; }
-    .inp {
-      display: block; width: 100%; margin-top: 0.3rem; min-height: 44px;
-      padding: 0.5rem 0.75rem; border-radius: 12px; border: 1px solid #e2e8f0;
-    }
-    .muted { color: #64748b; font-size: 0.88rem; }
-    .hint { color: #64748b; font-size: 0.85rem; }
-    .err { color: #e11d48; } .ok { color: #0d9f6e; }
-  `]
+.page,.rs-page{max-width:960px}
+.sos-banner{
+  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:1rem;
+  background:linear-gradient(135deg,#fb7185,#e11d48);color:#fff;
+  border-radius:20px;padding:1.25rem 1.35rem;margin-bottom:1rem;
+  box-shadow:0 12px 32px rgba(225,29,72,.3);
+}
+.sos-banner h1{margin:.4rem 0 .35rem;font-size:clamp(1.15rem,3vw,1.5rem);font-weight:800}
+.sos-banner p{margin:0;opacity:.95;font-size:.9rem;max-width:36rem;line-height:1.45}
+.chips{display:flex;flex-wrap:wrap;gap:.4rem}
+.chip{font-size:.72rem;font-weight:800;padding:.3rem .7rem;border-radius:999px;background:rgba(255,255,255,.25)}
+.chip.gold{background:rgba(254,243,199,.95);color:#92400e}
+.btn.sos{
+  min-height:48px;padding:0 1.25rem;border-radius:14px;border:none;cursor:pointer;
+  background:rgba(255,255,255,.2);color:#fff;font-weight:800;font-size:.82rem;
+  backdrop-filter:blur(8px);white-space:normal;text-align:center;max-width:100%;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.35);
+}
+.btn.sos:disabled{opacity:.6}
+.card{
+  background:rgba(255,255,255,.88);backdrop-filter:blur(16px);
+  border:1px solid rgba(255,255,255,.95);border-radius:20px;padding:1.15rem 1.2rem;
+  box-shadow:0 12px 36px rgba(15,23,42,.08);margin-bottom:1rem;
+}
+.pref-head{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:.75rem}
+.check{display:flex;gap:.65rem;align-items:flex-start;padding:.85rem;border:1px solid rgba(15,23,42,.08);border-radius:14px;margin-bottom:.5rem;background:rgba(255,255,255,.7)}
+.check strong{display:block}.check small{display:block;color:#64748b;font-size:.8rem;margin-top:.15rem}
+.contacts{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:.65rem;margin:.75rem 0}
+.contact{display:flex;justify-content:space-between;gap:.5rem;border:1px solid rgba(15,23,42,.08);border-radius:14px;padding:.85rem;background:rgba(255,255,255,.75)}
+.x{border:none;background:transparent;cursor:pointer;font-size:1rem}
+.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:.55rem}
+@media(max-width:700px){
+  .row3{grid-template-columns:1fr}
+  .sos-banner{flex-direction:column}
+  .btn.sos{width:100%}
+}
+.lbl{display:block;font-size:.78rem;font-weight:700;color:#64748b;margin-bottom:.55rem}
+.inp{display:block;width:100%;margin-top:.3rem;min-height:46px;padding:.5rem .75rem;border-radius:14px;border:1px solid rgba(15,23,42,.08);background:#fff}
+.btn.primary{
+  min-height:44px;padding:0 1.15rem;border-radius:999px;border:none;cursor:pointer;
+  background:linear-gradient(180deg,#34d399,#12b76a);color:#fff;font-weight:800;
+  box-shadow:0 6px 16px rgba(18,183,106,.3);
+}
+.muted{color:#64748b;font-size:.88rem}.hint{color:#64748b;font-size:.85rem}
+.err{color:#be123c}.ok{color:#0d9f6e}
+`]
 })
 export class SafetyPageComponent implements OnInit {
   private http = inject(HttpClient);
+  private sound = inject(SoundService);
   private api = (environment.apiUrl || '/api/v1').replace(/\/$/, '');
 
   contacts = signal<any[]>([]);
@@ -229,6 +223,7 @@ export class SafetyPageComponent implements OnInit {
 
   triggerSos(): void {
     if (!confirm('Trigger emergency SOS? This will notify your contacts and system.')) return;
+    this.sound.play('sosAlarm');
     this.sosBusy.set(true);
     this.sosErr.set('');
     this.sosMsg.set('');

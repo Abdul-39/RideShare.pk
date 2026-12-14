@@ -7,9 +7,10 @@ import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/services/auth.service';
 
 /**
- * Role-aware payments:
- * - Passenger: choose ride → pay (Cash / Wallet / JazzCash / EasyPaisa)
- * - Driver: see money received (pending / completed) — no "pay" form
+ * Better role flow:
+ * - Pure Driver  → only Earnings (received payments). No wallet, no pay form.
+ * - Pure Passenger → wallet link + pay for rides.
+ * - Both roles   → earnings on top, then pay-as-passenger below.
  */
 @Component({
   selector: 'app-payment-page',
@@ -20,30 +21,41 @@ import { AuthService } from '../../core/services/auth.service';
       <header class="head">
         <div>
           <div class="chips">
-            <span class="chip">Payments</span>
-            @if (isDriver() && !isPassengerOnly()) {
-              <span class="chip gold">Driver · Earnings</span>
+            <span class="chip">{{ isPureDriver() ? 'Earnings' : 'Payments' }}</span>
+            @if (isPureDriver()) {
+              <span class="chip gold">Driver · Received only</span>
+            } @else if (isDriverView()) {
+              <span class="chip gold">Driver + Passenger</span>
             } @else {
               <span class="chip gold">Passenger · Pay rides</span>
             }
           </div>
-          <h1>{{ isDriverView() ? 'Earnings & received payments' : 'Pay your ride' }}</h1>
+          <h1>
+            @if (isPureDriver()) { Earnings }
+            @else if (isDriverView()) { Earnings &amp; payments }
+            @else { Pay your ride }
+          </h1>
           <p class="sub">
-            @if (isDriverView()) {
-              See what passengers paid you — pending or completed.
+            @if (isPureDriver()) {
+              Passengers pay you. Here you only see received payments (pending / completed).
+            } @else if (isDriverView()) {
+              Top: money you received as driver. Below: pay for rides you took as passenger.
             } @else {
               Select a ride and pay. Driver is recorded as payee automatically.
             }
           </p>
         </div>
-        <a routerLink="/app/wallet" class="btn ghost">Open wallet</a>
+        <!-- Wallet only for passengers (deposit / mock balance) -->
+        @if (!isPureDriver()) {
+          <a routerLink="/app/wallet" class="btn ghost">Open wallet</a>
+        }
       </header>
 
-      <!-- ========== DRIVER VIEW ========== -->
+      <!-- ===== DRIVER EARNINGS (always for drivers) ===== -->
       @if (isDriverView()) {
         <section class="card stats">
           <div class="stat">
-            <span class="muted">Completed</span>
+            <span class="muted">Received (completed)</span>
             <strong class="ok">Rs. {{ driverTotals().completed }}</strong>
           </div>
           <div class="stat">
@@ -51,7 +63,7 @@ import { AuthService } from '../../core/services/auth.service';
             <strong class="warn">Rs. {{ driverTotals().pending }}</strong>
           </div>
           <div class="stat">
-            <span class="muted">Payments</span>
+            <span class="muted">Count</span>
             <strong>{{ receivedPayments().length }}</strong>
           </div>
         </section>
@@ -61,14 +73,12 @@ import { AuthService } from '../../core/services/auth.service';
             <h2>Received from passengers</h2>
             <button type="button" class="btn ghost sm" (click)="reloadPayments()" [disabled]="busy()">Refresh</button>
           </div>
-          @if (err()) { <p class="err">{{ err() }}</p> }
+          @if (err() && isPureDriver()) { <p class="err">{{ err() }}</p> }
           @for (p of receivedPayments(); track p.id || $index) {
             <div class="row">
               <div>
                 <strong>{{ p.method || 'Payment' }}</strong>
-                <span class="badge" [class.done]="isCompleted(p)" [class.pend]="isPending(p)">
-                  {{ p.status }}
-                </span>
+                <span class="badge" [class.done]="isCompleted(p)" [class.pend]="isPending(p)">{{ p.status }}</span>
                 <p class="muted">
                   Ride {{ shortId(p.rideId) }}
                   @if (p.providerReference) { · {{ p.providerReference }} }
@@ -78,18 +88,14 @@ import { AuthService } from '../../core/services/auth.service';
               <strong [class.ok]="isCompleted(p)">Rs. {{ p.amount ?? '—' }}</strong>
             </div>
           } @empty {
-            <p class="muted">No payments received yet. When a passenger pays for your ride, it appears here.</p>
+            <p class="muted">No payments received yet. When a passenger pays for your ride, it shows here.</p>
           }
         </section>
-
-        @if (isAlsoPassenger()) {
-          <p class="hint">You also have Passenger role — scroll down to pay for rides you took as passenger.</p>
-        }
       }
 
-      <!-- ========== PASSENGER PAY (hidden for pure driver) ========== -->
-      @if (!isDriverView() || isAlsoPassenger()) {
-        @if (isAlsoPassenger() && isDriverView()) {
+      <!-- ===== PASSENGER PAY — hidden for pure driver ===== -->
+      @if (!isPureDriver()) {
+        @if (isDriverView()) {
           <header class="subhead"><h2>Pay as passenger</h2></header>
         }
 
@@ -120,7 +126,7 @@ import { AuthService } from '../../core/services/auth.service';
 
         <section class="card">
           <h2>2. Pay</h2>
-          @if (err() && !isDriverView()) { <p class="err">{{ err() }}</p> }
+          @if (err()) { <p class="err">{{ err() }}</p> }
           @if (msg()) { <p class="ok">{{ msg() }}</p> }
 
           <label class="lbl">Method
@@ -216,7 +222,6 @@ import { AuthService } from '../../core/services/auth.service';
     .badge {
       display: inline-block; margin-left: 0.4rem; font-size: 0.68rem; font-weight: 800;
       padding: 0.15rem 0.5rem; border-radius: 999px; background: #f1f5f9; color: #64748b;
-      vertical-align: middle;
     }
     .badge.done { background: #dcfce7; color: #15803d; }
     .badge.pend { background: #fef9c3; color: #a16207; }
@@ -232,8 +237,53 @@ import { AuthService } from '../../core/services/auth.service';
     }
     .muted { color: #64748b; font-size: 0.88rem; }
     .err { color: #e11d48; } .ok { color: #0d9f6e; } .warn { color: #ca8a04; }
-    .hint { max-width: 560px; color: #64748b; font-size: 0.88rem; margin: 0.5rem 0 1rem; }
-  `]
+  
+
+/* === Phase 5 glass === */
+
+/* Phase 5 glass common */
+.rs-page,.page,.wrap{max-width:960px}
+h1{font-weight:800;letter-spacing:-.02em}
+.sub,.muted{color:#64748b}
+.glass,.card,.panel,.block,.box{
+  background:rgba(255,255,255,.82)!important;
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border:1px solid rgba(255,255,255,.9)!important;
+  border-radius:18px!important;
+  box-shadow:0 12px 36px rgba(15,23,42,.08)!important;
+}
+.btn,.button,button.primary,.btn-primary{
+  min-height:46px;border-radius:999px!important;font-weight:800!important;border:none;
+}
+.btn.primary,.btn-primary,button.primary{
+  background:linear-gradient(180deg,#34d399,#12b76a)!important;color:#fff!important;
+  box-shadow:0 8px 18px rgba(18,183,106,.35)!important;
+}
+.btn.danger,.btn-danger,button.danger{
+  background:linear-gradient(180deg,#fb7185,#e11d48)!important;color:#fff!important;
+}
+.btn.ghost,.btn-ghost{
+  background:rgba(255,255,255,.85)!important;border:1px solid rgba(15,23,42,.08)!important;color:#0f172a!important;
+}
+.inp,input,select,textarea{
+  min-height:46px;border-radius:14px!important;
+  border:1px solid rgba(15,23,42,.08)!important;
+  background:rgba(255,255,255,.95)!important;
+}
+.inp:focus,input:focus,select:focus,textarea:focus{
+  border-color:rgba(18,183,106,.5)!important;
+  box-shadow:0 0 0 3px rgba(18,183,106,.12)!important;outline:none;
+}
+.chip,.badge,.status{
+  border-radius:999px;font-weight:800;font-size:.72rem;
+}
+.err{color:#be123c}
+.ok{color:#047857}
+
+.method,.pay-card{
+  border-radius:16px!important;
+}
+`]
 })
 export class PaymentPageComponent implements OnInit {
   private http = inject(HttpClient);
@@ -295,42 +345,35 @@ export class PaymentPageComponent implements OnInit {
   ngOnInit(): void {
     this.myUserId = this.resolveUserId();
     this.reloadPayments();
-    if (!this.isDriverView() || this.isAlsoPassenger()) {
-      this.loadRides();
+    if (!this.isPureDriver()) this.loadRides();
+  }
+
+  hasRole(role: string): boolean {
+    const a: any = this.auth;
+    const roles: string[] =
+      a.roles?.() ?? a.currentUser?.()?.roles ?? a.user?.()?.roles ?? a.getRoles?.() ?? [];
+    if (Array.isArray(roles) && roles.some((r) => String(r).toLowerCase() === role.toLowerCase())) {
+      return true;
     }
+    const one = a.role?.() ?? a.currentUser?.()?.role ?? '';
+    return String(one).toLowerCase() === role.toLowerCase();
   }
 
   isDriver(): boolean {
     return this.hasRole('Driver') || this.hasRole('Admin');
   }
 
-  isPassengerOnly(): boolean {
-    return this.hasRole('Passenger') && !this.hasRole('Driver') && !this.hasRole('Admin');
+  isPassenger(): boolean {
+    return this.hasRole('Passenger');
   }
 
-  isAlsoPassenger(): boolean {
-    return this.hasRole('Passenger') && this.hasRole('Driver');
+  /** Driver only — no passenger role */
+  isPureDriver(): boolean {
+    return this.isDriver() && !this.isPassenger();
   }
 
-  /** Primary screen: driver earnings if user is driver (and not passenger-only). */
   isDriverView(): boolean {
-    return this.isDriver() && !this.isPassengerOnly();
-  }
-
-  private hasRole(role: string): boolean {
-    const a: any = this.auth;
-    const roles: string[] =
-      a.roles?.() ??
-      a.currentUser?.()?.roles ??
-      a.user?.()?.roles ??
-      a.getRoles?.() ??
-      [];
-    if (Array.isArray(roles) && roles.some((r) => String(r).toLowerCase() === role.toLowerCase())) {
-      return true;
-    }
-    // JWT-style single role string
-    const one = a.role?.() ?? a.currentUser?.()?.role ?? '';
-    return String(one).toLowerCase() === role.toLowerCase();
+    return this.isDriver();
   }
 
   private resolveUserId(): string {
@@ -429,12 +472,9 @@ export class PaymentPageComponent implements OnInit {
         this.busy.set(false);
         const d = r?.data ?? r;
         this.payments.set(Array.isArray(d) ? d : d?.items ?? []);
-        // refresh user id if auth loaded late
         if (!this.myUserId) this.myUserId = this.resolveUserId();
       },
-      error: () => {
-        this.busy.set(false);
-      }
+      error: () => this.busy.set(false)
     });
   }
 
@@ -442,23 +482,17 @@ export class PaymentPageComponent implements OnInit {
     this.busy.set(true);
     this.err.set('');
     this.msg.set('');
-
     if (!this.selectedRideId) {
       this.busy.set(false);
       this.err.set('Select a ride first.');
       return;
     }
-
     if (this.needsMobile() && (!this.mobileAccount || this.mobileAccount.trim().length < 11)) {
       this.busy.set(false);
       this.err.set('Enter a valid mobile number (03XXXXXXXXX).');
       return;
     }
-
-    const body: any = {
-      rideId: this.selectedRideId,
-      method: this.method
-    };
+    const body: any = { rideId: this.selectedRideId, method: this.method };
     if (this.needsMobile()) body.mobileAccount = this.mobileAccount.trim();
 
     this.http.post<any>(`${this.api}/payments`, body).subscribe({
@@ -466,7 +500,6 @@ export class PaymentPageComponent implements OnInit {
         this.busy.set(false);
         const d = r?.data ?? r;
         this.msg.set(r?.message || d?.message || 'Payment recorded');
-
         if (d?.requiresConfirmation) {
           this.pendingPaymentId = d.id;
           this.mobileMasked = d.mobileAccountMasked || '';
@@ -474,7 +507,7 @@ export class PaymentPageComponent implements OnInit {
         } else {
           this.msg.set(
             this.method === 'Cash'
-              ? 'Cash payment completed — driver marked as paid. Driver can see this under Earnings.'
+              ? 'Cash payment completed — driver can see it under Earnings.'
               : (r?.message || 'Payment completed.')
           );
         }
@@ -498,7 +531,7 @@ export class PaymentPageComponent implements OnInit {
       .subscribe({
         next: (r) => {
           this.busy.set(false);
-          this.msg.set(r?.message || 'Payment completed — driver paid.');
+          this.msg.set(r?.message || 'Payment completed.');
           this.showOtp.set(false);
           this.otp = '';
           this.pendingPaymentId = '';

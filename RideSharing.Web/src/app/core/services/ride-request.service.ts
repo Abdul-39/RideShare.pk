@@ -1,3 +1,4 @@
+
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
@@ -47,6 +48,15 @@ export interface MatchResultDto {
   matchScore: number;
   scoreBreakdown?: string;
   status: string;
+
+  // S4 — Active locked-route shared ride information
+  lockedActiveRideId?: string | null;
+  isSharedTripOffer: boolean;
+}
+
+export interface RespondToMatchResultDto {
+  rideId: string;
+  isSharedTrip: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -78,7 +88,13 @@ export class RideRequestService {
     return this.http.get<ApiResponse<MatchResultDto[]>>(`${this.base}/${id}/matches`);
   }
 
-  respond(matchId: string, accept: boolean): Observable<ApiResponse<unknown>> {
-    return this.http.post<ApiResponse<unknown>>(`${this.base}/matches/${matchId}/respond`, { accept });
+  respond(
+    matchId: string,
+    accept: boolean
+  ): Observable<ApiResponse<RespondToMatchResultDto>> {
+    return this.http.post<ApiResponse<RespondToMatchResultDto>>(
+      `${this.base}/matches/${matchId}/respond`,
+      { accept }
+    );
   }
 }

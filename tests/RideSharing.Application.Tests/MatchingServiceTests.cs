@@ -107,7 +107,7 @@ public class MatchingServiceTests
         var cand = MakeCandidate(33.68, 73.04, 33.70, 73.10, "08:00");
         var result = Score(req, "08:00", 15, 1, GenderPreference.Any, Gender.Male, cand);
         Assert.False(result.IsEligible);
-        Assert.Equal("Route too far", result.RejectionReason);
+        Assert.Equal("Route too far for Mode 1 or Mode 2", result.RejectionReason);
     }
 
     [Fact]

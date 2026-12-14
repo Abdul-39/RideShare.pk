@@ -97,7 +97,53 @@ import { environment } from '../../../environments/environment';
     }
     .link { display: inline-block; margin-top: 0.75rem; color: #0d9f6e; font-weight: 700; }
     .muted { color: #64748b; } .err { color: #e11d48; } .ok { color: #0d9f6e; }
-  `]
+  
+
+/* === Phase 6 glass === */
+
+/* Phase 6 glass */
+.rs-page,.page,.wrap{max-width:960px}
+h1,h2{font-weight:800;letter-spacing:-.02em}
+.sub,.muted{color:#64748b}
+.glass,.card,.panel,.block,.box,.stat,.tile-card{
+  background:rgba(255,255,255,.82)!important;
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border:1px solid rgba(255,255,255,.9)!important;
+  border-radius:18px!important;
+  box-shadow:0 12px 36px rgba(15,23,42,.08)!important;
+}
+.btn,.button,button.primary,.btn-primary{
+  min-height:46px;border-radius:999px!important;font-weight:800!important;border:none;
+}
+.btn.primary,.btn-primary,button.primary{
+  background:linear-gradient(180deg,#34d399,#12b76a)!important;color:#fff!important;
+  box-shadow:0 8px 18px rgba(18,183,106,.35)!important;
+}
+.btn.danger,.btn-danger,button.danger{
+  background:linear-gradient(180deg,#fb7185,#e11d48)!important;color:#fff!important;
+}
+.btn.ghost,.btn-ghost{
+  background:rgba(255,255,255,.85)!important;border:1px solid rgba(15,23,42,.08)!important;color:#0f172a!important;
+}
+.inp,input,select,textarea{
+  min-height:46px;border-radius:14px!important;
+  border:1px solid rgba(15,23,42,.08)!important;
+  background:rgba(255,255,255,.95)!important;
+}
+.inp:focus,input:focus,select:focus,textarea:focus{
+  border-color:rgba(18,183,106,.5)!important;
+  box-shadow:0 0 0 3px rgba(18,183,106,.12)!important;outline:none;
+}
+.chip,.badge,.status{
+  border-radius:999px;font-weight:800;font-size:.72rem;
+}
+.err{color:#be123c}
+.ok{color:#047857}
+.av,.avatar{
+  background:linear-gradient(145deg,#4ade80,#16a34a)!important;
+  box-shadow:0 6px 14px rgba(22,163,74,.3)!important;
+}
+`]
 })
 export class DriverProfileComponent implements OnInit {
   private http = inject(HttpClient);

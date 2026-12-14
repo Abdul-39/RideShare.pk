@@ -45,65 +45,33 @@ interface DayOption {
 
       <form (ngSubmit)="submit()" class="card form-card">
 
-        <!-- ROLE SELECTION -->
         <div class="sec">
           <label class="lbl">Publish as</label>
-
           <div class="role-grid">
-
-            <label
-              class="opt-card"
-              [class.on]="routeType === 'Driver'"
-            >
-              <input
-                type="radio"
-                [(ngModel)]="routeType"
-                name="rt"
-                value="Driver"
-              />
-
+            <label class="opt-card" [class.on]="routeType === 'Driver'">
+              <input type="radio" [(ngModel)]="routeType" name="rt" value="Driver" />
               <div>
                 <strong>Driver Route</strong>
-                <p>
-                  Offer seats in your car or bike along your daily corridor
-                </p>
+                <p>Offer seats in your car or bike along your daily corridor</p>
               </div>
             </label>
-
-            <label
-              class="opt-card"
-              [class.on]="routeType === 'Passenger'"
-            >
-              <input
-                type="radio"
-                [(ngModel)]="routeType"
-                name="rt"
-                value="Passenger"
-              />
-
+            <label class="opt-card" [class.on]="routeType === 'Passenger'">
+              <input type="radio" [(ngModel)]="routeType" name="rt" value="Passenger" />
               <div>
                 <strong>Passenger Route</strong>
-                <p>
-                  Request repeat rides to campus or office every weekday
-                </p>
+                <p>Request repeat rides to campus or office every weekday</p>
               </div>
             </label>
-
           </div>
         </div>
 
-        <!-- SOURCE -->
         <div class="sec">
-
           <label class="lbl">
             <span class="dot green">🟢</span>
             Source / Pickup Place (Pakistan)
           </label>
-
           <div class="place-box">
-
             <div class="input-with-action">
-
               <input
                 class="inp place-inp"
                 [(ngModel)]="sourceSearch"
@@ -112,183 +80,64 @@ interface DayOption {
                 (input)="onSourceSearchInput()"
                 autocomplete="off"
               />
-
-              <button
-                type="button"
-                class="btn-detect"
-                (click)="searchSourcePlace()"
-                [disabled]="sourceSearching()"
-                title="Search place"
-              >
+              <button type="button" class="btn-detect" (click)="searchSourcePlace()" [disabled]="sourceSearching()" title="Search place">
                 {{ sourceSearching() ? 'Searching...' : '🔎 Search' }}
               </button>
-
-              <button
-                type="button"
-                class="btn-detect"
-                (click)="detectCurrentLocationForSource()"
-                title="Use Current GPS Location"
-              >
+              <button type="button" class="btn-detect" (click)="detectCurrentLocationForSource()" title="Use Current GPS Location">
                 📍 GPS
               </button>
-
             </div>
 
             @if (sourceAddress) {
               <div class="picked-place-card">
                 <span class="pp-tag">SELECTED PICKUP</span>
-                <strong class="pp-name">
-                  {{ sourceAddress }}
-                </strong>
+                <strong class="pp-name">{{ sourceAddress }}</strong>
               </div>
             }
 
             @if (sourceSuggestions().length > 0) {
-
               <ul class="suggestions-list">
-
                 @for (place of sourceSuggestions(); track place.name) {
-
                   <li>
-
-                    <button
-                      type="button"
-                      class="sugg-item"
-                      (click)="selectSource(place)"
-                    >
-
+                    <button type="button" class="sugg-item" (click)="selectSource(place)">
                       <div class="sugg-text">
                         <strong>{{ place.name }}</strong>
-                        <span class="sugg-badge">
-                          {{ place.category }}
-                        </span>
+                        <span class="sugg-badge">{{ place.category }}</span>
                       </div>
-
-                      <span class="sugg-area">
-                        {{ place.area }}
-                      </span>
-
+                      <span class="sugg-area">{{ place.area }}</span>
                     </button>
-
                   </li>
-
                 }
-
               </ul>
-
             }
 
             <div class="quick-chips">
-
               <span class="chips-title">Popular:</span>
-
-              <button
-                type="button"
-                class="chip-btn"
-                (click)="pickQuickSource('Faizabad Interchange, Islamabad')"
-              >
-                Faizabad
-              </button>
-
-              <button
-                type="button"
-                class="chip-btn"
-                (click)="pickQuickSource('Saddar (Bank Road / Cantt), Rawalpindi')"
-              >
-                Saddar
-              </button>
-
-              <button
-                type="button"
-                class="chip-btn"
-                (click)="pickQuickSource('Commercial Market, Satellite Town, Rawalpindi')"
-              >
-                Commercial Mkt
-              </button>
-
-              <button
-                type="button"
-                class="chip-btn"
-                (click)="pickQuickSource('F-10 Markaz, Islamabad')"
-              >
-                F-10
-              </button>
-
-              <button
-                type="button"
-                class="chip-btn"
-                (click)="pickQuickSource('I-8 Markaz, Islamabad')"
-              >
-                I-8
-              </button>
-
-              <button
-                type="button"
-                class="chip-btn"
-                (click)="pickQuickSource('Bahria Town Phase 4 (Civic Center / Arena), Rawalpindi')"
-              >
-                Bahria Ph 4
-              </button>
-
+              <button type="button" class="chip-btn" (click)="pickQuickSource('Faizabad Interchange, Islamabad')">Faizabad</button>
+              <button type="button" class="chip-btn" (click)="pickQuickSource('Saddar (Bank Road / Cantt), Rawalpindi')">Saddar</button>
+              <button type="button" class="chip-btn" (click)="pickQuickSource('Commercial Market, Satellite Town, Rawalpindi')">Commercial Mkt</button>
+              <button type="button" class="chip-btn" (click)="pickQuickSource('F-10 Markaz, Islamabad')">F-10</button>
+              <button type="button" class="chip-btn" (click)="pickQuickSource('I-8 Markaz, Islamabad')">I-8</button>
+              <button type="button" class="chip-btn" (click)="pickQuickSource('Bahria Town Phase 4 (Civic Center / Arena), Rawalpindi')">Bahria Ph 4</button>
             </div>
 
             <div class="area-filter-row">
-
               <span class="filter-lbl">Browse:</span>
-
-              <button
-                type="button"
-                class="area-pill"
-                [class.on]="activeSourceArea === 'Islamabad'"
-                (click)="filterSourceByArea('Islamabad')"
-              >
-                Islamabad
-              </button>
-
-              <button
-                type="button"
-                class="area-pill"
-                [class.on]="activeSourceArea === 'Rawalpindi'"
-                (click)="filterSourceByArea('Rawalpindi')"
-              >
-                Rawalpindi
-              </button>
-
-              <button
-                type="button"
-                class="area-pill"
-                [class.on]="activeSourceArea === 'University'"
-                (click)="filterSourceByArea('University')"
-              >
-                Universities
-              </button>
-
-              <button
-                type="button"
-                class="area-pill"
-                [class.on]="activeSourceArea === 'Commercial'"
-                (click)="filterSourceByArea('Commercial')"
-              >
-                Commercial
-              </button>
-
+              <button type="button" class="area-pill" [class.on]="activeSourceArea === 'Islamabad'" (click)="filterSourceByArea('Islamabad')">Islamabad</button>
+              <button type="button" class="area-pill" [class.on]="activeSourceArea === 'Rawalpindi'" (click)="filterSourceByArea('Rawalpindi')">Rawalpindi</button>
+              <button type="button" class="area-pill" [class.on]="activeSourceArea === 'University'" (click)="filterSourceByArea('University')">Universities</button>
+              <button type="button" class="area-pill" [class.on]="activeSourceArea === 'Commercial'" (click)="filterSourceByArea('Commercial')">Commercial</button>
             </div>
-
           </div>
         </div>
 
-        <!-- DESTINATION -->
         <div class="sec">
-
           <label class="lbl">
             <span class="dot red">🔴</span>
             Destination / Drop-off Place (Pakistan)
           </label>
-
           <div class="place-box">
-
             <div class="input-with-action">
-
               <input
                 class="inp place-inp"
                 [(ngModel)]="destinationSearch"
@@ -297,854 +146,430 @@ interface DayOption {
                 (input)="onDestSearchInput()"
                 autocomplete="off"
               />
-
-              <button
-                type="button"
-                class="btn-detect"
-                (click)="searchDestinationPlace()"
-                [disabled]="destSearching()"
-                title="Search place"
-              >
+              <button type="button" class="btn-detect" (click)="searchDestinationPlace()" [disabled]="destSearching()" title="Search place">
                 {{ destSearching() ? 'Searching...' : '🔎 Search' }}
               </button>
-
-              <button
-                type="button"
-                class="btn-detect"
-                (click)="detectCurrentLocationForDestination()"
-                title="Use Current GPS Location"
-              >
+              <button type="button" class="btn-detect" (click)="detectCurrentLocationForDestination()" title="Use Current GPS Location">
                 📍 GPS
               </button>
-
             </div>
 
             @if (destinationAddress) {
-
               <div class="picked-place-card dest">
-
-                <span class="pp-tag dest">
-                  SELECTED DESTINATION
-                </span>
-
-                <strong class="pp-name">
-                  {{ destinationAddress }}
-                </strong>
-
+                <span class="pp-tag dest">SELECTED DESTINATION</span>
+                <strong class="pp-name">{{ destinationAddress }}</strong>
               </div>
-
             }
 
             @if (destSuggestions().length > 0) {
-
               <ul class="suggestions-list">
-
                 @for (place of destSuggestions(); track place.name) {
-
                   <li>
-
-                    <button
-                      type="button"
-                      class="sugg-item"
-                      (click)="selectDest(place)"
-                    >
-
+                    <button type="button" class="sugg-item" (click)="selectDest(place)">
                       <div class="sugg-text">
-
                         <strong>{{ place.name }}</strong>
-
-                        <span class="sugg-badge">
-                          {{ place.category }}
-                        </span>
-
+                        <span class="sugg-badge">{{ place.category }}</span>
                       </div>
-
-                      <span class="sugg-area">
-                        {{ place.area }}
-                      </span>
-
+                      <span class="sugg-area">{{ place.area }}</span>
                     </button>
-
                   </li>
-
                 }
-
               </ul>
-
             }
 
             <div class="quick-chips">
-
               <span class="chips-title">Popular:</span>
-
-              <button
-                type="button"
-                class="chip-btn"
-                (click)="pickQuickDest('Blue Area (Jinnah Avenue), Islamabad')"
-              >
-                Blue Area
-              </button>
-
-              <button
-                type="button"
-                class="chip-btn"
-                (click)="pickQuickDest('NUST (National University of Sciences & Tech), H-12 Campus, Islamabad')"
-              >
-                NUST
-              </button>
-
-              <button
-                type="button"
-                class="chip-btn"
-                (click)="pickQuickDest('FAST-NUCES, H-11 Campus, Islamabad')"
-              >
-                FAST
-              </button>
-
-              <button
-                type="button"
-                class="chip-btn"
-                (click)="pickQuickDest('COMSATS University Islamabad, Park Road, Chak Shahzad')"
-              >
-                COMSATS
-              </button>
-
-              <button
-                type="button"
-                class="chip-btn"
-                (click)="pickQuickDest('Pak Secretariat, Constitution Avenue, Islamabad')"
-              >
-                Secretariat
-              </button>
-
-              <button
-                type="button"
-                class="chip-btn"
-                (click)="pickQuickDest('Giga Mall (World Trade Center), DHA Phase 2, GT Road')"
-              >
-                Giga Mall
-              </button>
-
+              <button type="button" class="chip-btn" (click)="pickQuickDest('Blue Area (Jinnah Avenue), Islamabad')">Blue Area</button>
+              <button type="button" class="chip-btn" (click)="pickQuickDest('NUST (National University of Sciences & Tech), H-12 Campus, Islamabad')">NUST</button>
+              <button type="button" class="chip-btn" (click)="pickQuickDest('FAST-NUCES, H-11 Campus, Islamabad')">FAST</button>
+              <button type="button" class="chip-btn" (click)="pickQuickDest('COMSATS University Islamabad, Park Road, Chak Shahzad')">COMSATS</button>
+              <button type="button" class="chip-btn" (click)="pickQuickDest('Pak Secretariat, Constitution Avenue, Islamabad')">Secretariat</button>
+              <button type="button" class="chip-btn" (click)="pickQuickDest('Giga Mall (World Trade Center), DHA Phase 2, GT Road')">Giga Mall</button>
             </div>
 
             <div class="area-filter-row">
-
               <span class="filter-lbl">Browse:</span>
-
-              <button
-                type="button"
-                class="area-pill"
-                [class.on]="activeDestArea === 'Islamabad'"
-                (click)="filterDestByArea('Islamabad')"
-              >
-                Islamabad
-              </button>
-
-              <button
-                type="button"
-                class="area-pill"
-                [class.on]="activeDestArea === 'Rawalpindi'"
-                (click)="filterDestByArea('Rawalpindi')"
-              >
-                Rawalpindi
-              </button>
-
-              <button
-                type="button"
-                class="area-pill"
-                [class.on]="activeDestArea === 'University'"
-                (click)="filterDestByArea('University')"
-              >
-                Universities
-              </button>
-
-              <button
-                type="button"
-                class="area-pill"
-                [class.on]="activeDestArea === 'Commercial'"
-                (click)="filterDestByArea('Commercial')"
-              >
-                Commercial
-              </button>
-
+              <button type="button" class="area-pill" [class.on]="activeDestArea === 'Islamabad'" (click)="filterDestByArea('Islamabad')">Islamabad</button>
+              <button type="button" class="area-pill" [class.on]="activeDestArea === 'Rawalpindi'" (click)="filterDestByArea('Rawalpindi')">Rawalpindi</button>
+              <button type="button" class="area-pill" [class.on]="activeDestArea === 'University'" (click)="filterDestByArea('University')">Universities</button>
+              <button type="button" class="area-pill" [class.on]="activeDestArea === 'Commercial'" (click)="filterDestByArea('Commercial')">Commercial</button>
             </div>
-
           </div>
         </div>
 
-        <!-- ROUTE PREVIEW -->
         @if (sourceAddress && destinationAddress) {
-
           <div class="corridor-summary">
-
-            <div class="cs-head">
-              ACTIVE CORRIDOR MATCHING ROUTE
-            </div>
-
+            <div class="cs-head">ACTIVE CORRIDOR MATCHING ROUTE</div>
             <div class="cs-body">
-
               <div class="cs-point">
-
                 <span class="cs-icon g">●</span>
-
-                <span class="cs-text">
-                  <strong>From:</strong>
-                  {{ sourceAddress }}
-                </span>
-
+                <span class="cs-text"><strong>From:</strong> {{ sourceAddress }}</span>
               </div>
-
               <div class="cs-arrow">↓</div>
-
               <div class="cs-point">
-
                 <span class="cs-icon r">●</span>
-
-                <span class="cs-text">
-                  <strong>To:</strong>
-                  {{ destinationAddress }}
-                </span>
-
+                <span class="cs-text"><strong>To:</strong> {{ destinationAddress }}</span>
               </div>
-
             </div>
-
           </div>
-
         }
 
-        <!-- TIME -->
         <div class="row2">
-
           <label class="lbl">
             Preferred Departure Time
-
-            <input
-              class="inp"
-              type="time"
-              [(ngModel)]="preferredDepartureTime"
-              name="time"
-              required
-            />
-
+            <input class="inp" type="time" [(ngModel)]="preferredDepartureTime" name="time" required />
           </label>
-
           <label class="lbl">
             Time Tolerance (minutes)
-
-            <select
-              class="inp"
-              [(ngModel)]="timeToleranceMinutes"
-              name="tol"
-            >
+            <select class="inp" [(ngModel)]="timeToleranceMinutes" name="tol">
               <option [ngValue]="5">± 5 min</option>
               <option [ngValue]="10">± 10 min</option>
               <option [ngValue]="15">± 15 min (Recommended)</option>
               <option [ngValue]="20">± 20 min</option>
               <option [ngValue]="30">± 30 min</option>
             </select>
-
           </label>
-
         </div>
 
-        <!-- DAYS -->
         <div class="sec">
-
-          <label class="lbl">
-            Active Days of Week
-          </label>
-
+          <label class="lbl">Active Days of Week</label>
           <div class="day-chips">
-
             @for (d of days; track d.key) {
-
-              <button
-                type="button"
-                class="day-btn"
-                [class.on]="d.active"
-                (click)="toggleDay(d)"
-              >
+              <button type="button" class="day-btn" [class.on]="d.active" (click)="toggleDay(d)">
                 {{ d.label }}
               </button>
-
             }
-
           </div>
-
         </div>
 
-        <!-- DRIVER VEHICLE DETAILS -->
         @if (routeType === 'Driver') {
-
           <div class="row2">
-
             <label class="lbl">
               Available Seats
-
-              <select
-                class="inp"
-                [(ngModel)]="availableSeats"
-                name="seats"
-              >
+              <select class="inp" [(ngModel)]="availableSeats" name="seats">
                 <option [ngValue]="1">1 seat</option>
                 <option [ngValue]="2">2 seats</option>
                 <option [ngValue]="3">3 seats</option>
                 <option [ngValue]="4">4 seats</option>
               </select>
-
             </label>
-
             <label class="lbl">
               Fare Contribution (PKR, optional)
-
-              <input
-                class="inp"
-                type="number"
-                [(ngModel)]="estimatedFare"
-                name="fare"
-                placeholder="e.g. 250"
-              />
-
+              <input class="inp" type="number" [(ngModel)]="estimatedFare" name="fare" placeholder="e.g. 250" />
             </label>
-
           </div>
-
         }
 
-        @if (err()) {
-          <p class="err">{{ err() }}</p>
-        }
-
-        @if (msg()) {
-          <p class="ok">{{ msg() }}</p>
-        }
+        @if (err()) { <p class="err">{{ err() }}</p> }
+        @if (msg()) { <p class="ok">{{ msg() }}</p> }
 
         <div class="actions">
-
-          <button
-            type="submit"
-            class="btn primary"
-            [disabled]="busy()"
-          >
-            {{
-              busy()
-                ? 'Saving Route…'
-                : (isEdit ? 'Update Route' : 'Publish Repeat Route')
-            }}
+          <button type="submit" class="btn primary" [disabled]="busy()">
+            {{ busy() ? 'Saving Route…' : (isEdit ? 'Update Route' : 'Publish Repeat Route') }}
           </button>
-
-          <button
-            type="button"
-            class="btn ghost"
-            (click)="cancel()"
-          >
-            Cancel
-          </button>
-
+          <button type="button" class="btn ghost" (click)="cancel()">Cancel</button>
         </div>
-
       </form>
-
     </div>
   `,
 
   styles: [`
-
-    .head {
-      margin-bottom: 1.1rem;
-    }
-
-    .chips {
-      display: flex;
-      gap: 0.4rem;
-      margin-bottom: 0.4rem;
-      flex-wrap: wrap;
-    }
-
+    .head { margin-bottom: 1.1rem; }
+    .chips { display: flex; gap: 0.4rem; margin-bottom: 0.4rem; flex-wrap: wrap; }
     .chip {
-      font-size: 0.72rem;
-      font-weight: 800;
-      padding: 0.28rem 0.7rem;
-      border-radius: 999px;
-      background: #e8f8f1;
-      color: #0b7f58;
+      font-size: 0.72rem; font-weight: 800; padding: 0.28rem 0.7rem; border-radius: 999px;
+      background: #e8f8f1; color: #0b7f58;
     }
-
-    .chip.gold {
-      background: #fff7cc;
-      color: #a16207;
-    }
-
-    h1 {
-      margin: 0;
-      font-size: 1.45rem;
-      font-weight: 800;
-      color: #0f172a;
-    }
-
-    .sub {
-      margin: 0.3rem 0 0;
-      color: #64748b;
-      font-size: 0.9rem;
-    }
+    .chip.gold { background: #fff7cc; color: #a16207; }
+    h1 { margin: 0; font-size: 1.45rem; font-weight: 800; color: #0f172a; }
+    .sub { margin: 0.3rem 0 0; color: #64748b; font-size: 0.9rem; }
 
     .form-card {
-      background: #fff;
-      border: 1px solid #b7ebc9;
-      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.82);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      border-radius: 20px;
       padding: 1.35rem;
-      box-shadow: 0 6px 18px rgba(15,23,42,0.04);
+      box-shadow: 0 12px 40px rgba(15, 23, 42, 0.08);
       max-width: 720px;
     }
 
-    .sec {
-      margin-bottom: 1.15rem;
-    }
-
+    .sec { margin-bottom: 1.15rem; }
     .lbl {
-      display: block;
-      font-size: 0.82rem;
-      font-weight: 700;
-      color: #334155;
-      margin-bottom: 0.4rem;
+      display: block; font-size: 0.82rem; font-weight: 700; color: #334155; margin-bottom: 0.4rem;
     }
-
-    .dot {
-      font-size: 0.75rem;
-      margin-right: 0.25rem;
-    }
+    .dot { font-size: 0.75rem; margin-right: 0.25rem; }
 
     .inp {
-      display: block;
-      width: 100%;
-      min-height: 44px;
-      padding: 0.55rem 0.85rem;
-      border-radius: 12px;
-      border: 1px solid #cbd5e1;
-      font-size: 0.92rem;
-      color: #0f172a;
-      background: #fff;
+      display: block; width: 100%; min-height: 44px; padding: 0.55rem 0.85rem;
+      border-radius: 12px; border: 1px solid rgba(203, 213, 225, 0.95);
+      font-size: 0.92rem; color: #0f172a;
+      background: rgba(255, 255, 255, 0.72);
+      backdrop-filter: blur(8px);
       font-family: inherit;
     }
-
     .inp:focus {
-      outline: none;
-      border-color: #0d9f6e;
-      box-shadow: 0 0 0 3px rgba(13,159,110,0.12);
+      outline: none; border-color: #0d9f6e;
+      box-shadow: 0 0 0 3px rgba(13, 159, 110, 0.12);
     }
 
-    .role-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0.65rem;
-    }
-
-    @media (max-width: 560px) {
-      .role-grid {
-        grid-template-columns: 1fr;
-      }
-    }
+    .role-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem; }
+    @media (max-width: 560px) { .role-grid { grid-template-columns: 1fr; } }
 
     .opt-card {
-      display: flex;
-      gap: 0.65rem;
-      align-items: flex-start;
-      padding: 0.75rem 0.9rem;
-      border: 1px solid #e2e8f0;
-      border-radius: 12px;
-      cursor: pointer;
-      background: #f8fafc;
+      display: flex; gap: 0.65rem; align-items: flex-start;
+      padding: 0.75rem 0.9rem; border-radius: 14px; cursor: pointer;
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      background: rgba(255, 255, 255, 0.5);
+      backdrop-filter: blur(10px);
       transition: all 0.15s ease;
     }
-
     .opt-card.on {
-      border-color: #0d9f6e;
-      background: #f0fdf4;
-      box-shadow: 0 0 0 2px rgba(13,159,110,0.15);
+      border-color: rgba(13, 159, 110, 0.45);
+      background: rgba(240, 253, 244, 0.85);
+      box-shadow: 0 0 0 2px rgba(13, 159, 110, 0.12);
     }
+    .opt-card input { margin-top: 3px; accent-color: #0d9f6e; }
+    .opt-card strong { font-size: 0.9rem; color: #0f172a; display: block; }
+    .opt-card p { margin: 0.15rem 0 0; font-size: 0.75rem; color: #64748b; line-height: 1.3; }
 
-    .opt-card input {
-      margin-top: 3px;
-      accent-color: #0d9f6e;
-    }
-
-    .opt-card strong {
-      font-size: 0.9rem;
-      color: #0f172a;
-      display: block;
-    }
-
-    .opt-card p {
-      margin: 0.15rem 0 0;
-      font-size: 0.75rem;
-      color: #64748b;
-      line-height: 1.3;
-    }
-
-    .place-box {
-      position: relative;
-    }
-
-    .input-with-action {
-      display: flex;
-      gap: 0.4rem;
-    }
-
-    .place-inp {
-      flex: 1;
-    }
+    .place-box { position: relative; }
+    .input-with-action { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+    .place-inp { flex: 1; min-width: 140px; }
 
     .btn-detect {
-      min-height: 44px;
-      padding: 0 0.85rem;
-      border-radius: 12px;
-      border: 1px solid #cbd5e1;
-      background: #f8fafc;
-      font-weight: 700;
-      font-size: 0.82rem;
-      color: #0f172a;
-      cursor: pointer;
-      white-space: nowrap;
+      min-height: 44px; padding: 0 0.85rem; border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      background: rgba(255, 255, 255, 0.55);
+      backdrop-filter: blur(10px);
+      font-weight: 700; font-size: 0.82rem; color: #0f172a;
+      cursor: pointer; white-space: nowrap; font-family: inherit;
     }
-
     .btn-detect:hover {
-      background: #e8f8f1;
-      border-color: #a7f3d0;
-      color: #0b7f58;
+      background: rgba(232, 248, 241, 0.9);
+      border-color: #a7f3d0; color: #0b7f58;
     }
 
     .picked-place-card {
-      margin-top: 0.4rem;
-      padding: 0.55rem 0.75rem;
-      border-radius: 10px;
-      background: #f0fdf4;
-      border: 1px solid #a7f3d0;
+      margin-top: 0.4rem; padding: 0.55rem 0.75rem; border-radius: 12px;
+      background: rgba(240, 253, 244, 0.9); border: 1px solid #a7f3d0;
     }
-
-    .picked-place-card.dest {
-      background: #fef2f2;
-      border-color: #fecaca;
-    }
-
-    .pp-tag {
-      font-size: 0.65rem;
-      font-weight: 800;
-      letter-spacing: 0.04em;
-      color: #0b7f58;
-      display: block;
-    }
-
-    .pp-tag.dest {
-      color: #dc2626;
-    }
-
-    .pp-name {
-      font-size: 0.88rem;
-      color: #0f172a;
-    }
+    .picked-place-card.dest { background: rgba(254, 242, 242, 0.9); border-color: #fecaca; }
+    .pp-tag { font-size: 0.65rem; font-weight: 800; letter-spacing: 0.04em; color: #0b7f58; display: block; }
+    .pp-tag.dest { color: #dc2626; }
+    .pp-name { font-size: 0.88rem; color: #0f172a; }
 
     .suggestions-list {
-      list-style: none;
-      margin: 0.35rem 0 0;
-      padding: 0;
-      background: #fff;
-      border: 1px solid #cbd5e1;
-      border-radius: 12px;
-      max-height: 220px;
-      overflow-y: auto;
-      box-shadow: 0 8px 24px rgba(15,23,42,0.08);
-      z-index: 50;
-      position: relative;
+      list-style: none; margin: 0.35rem 0 0; padding: 0;
+      background: rgba(255, 255, 255, 0.95);
+      border: 1px solid #cbd5e1; border-radius: 12px;
+      max-height: 220px; overflow-y: auto;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+      z-index: 50; position: relative;
     }
-
     .sugg-item {
-      width: 100%;
-      text-align: left;
-      padding: 0.6rem 0.85rem;
-      border: none;
-      background: #fff;
-      border-bottom: 1px solid #f1f5f9;
-      cursor: pointer;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+      width: 100%; text-align: left; padding: 0.6rem 0.85rem;
+      border: none; background: transparent; border-bottom: 1px solid #f1f5f9;
+      cursor: pointer; display: flex; justify-content: space-between; align-items: center;
       font-family: inherit;
     }
-
-    .sugg-item:hover {
-      background: #f0fdf4;
-    }
-
-    .sugg-text strong {
-      display: block;
-      font-size: 0.88rem;
-      color: #0f172a;
-      font-weight: 700;
-    }
-
+    .sugg-item:hover { background: #f0fdf4; }
+    .sugg-text strong { display: block; font-size: 0.88rem; color: #0f172a; font-weight: 700; }
     .sugg-badge {
-      display: inline-block;
-      font-size: 0.65rem;
-      font-weight: 700;
-      color: #047857;
-      background: #d1fae5;
-      padding: 0.1rem 0.45rem;
-      border-radius: 999px;
-      margin-top: 0.2rem;
+      display: inline-block; font-size: 0.65rem; font-weight: 700; color: #047857;
+      background: #d1fae5; padding: 0.1rem 0.45rem; border-radius: 999px; margin-top: 0.2rem;
     }
-
-    .sugg-area {
-      font-size: 0.75rem;
-      color: #64748b;
-      font-weight: 600;
-    }
+    .sugg-area { font-size: 0.75rem; color: #64748b; font-weight: 600; }
 
     .quick-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.35rem;
-      align-items: center;
-      margin-top: 0.45rem;
+      display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-top: 0.45rem;
     }
-
-    .chips-title {
-      font-size: 0.72rem;
-      font-weight: 700;
-      color: #94a3b8;
-    }
-
+    .chips-title { font-size: 0.72rem; font-weight: 700; color: #94a3b8; }
     .chip-btn {
-      background: #f1f5f9;
-      border: 1px solid #e2e8f0;
-      border-radius: 999px;
-      padding: 0.25rem 0.65rem;
-      font-size: 0.74rem;
-      font-weight: 700;
-      color: #334155;
-      cursor: pointer;
-      font-family: inherit;
-      transition: all 0.1s;
+      background: rgba(255, 255, 255, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      border-radius: 999px; padding: 0.25rem 0.65rem;
+      font-size: 0.74rem; font-weight: 700; color: #334155;
+      cursor: pointer; font-family: inherit;
+      backdrop-filter: blur(8px);
     }
-
-    .chip-btn:hover {
-      background: #e8f8f1;
-      border-color: #a7f3d0;
-      color: #0b7f58;
-    }
+    .chip-btn:hover { background: #e8f8f1; border-color: #a7f3d0; color: #0b7f58; }
 
     .area-filter-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.3rem;
-      align-items: center;
-      margin-top: 0.35rem;
+      display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; margin-top: 0.45rem;
     }
-
-    .filter-lbl {
-      font-size: 0.7rem;
-      font-weight: 700;
-      color: #94a3b8;
-    }
-
+    .filter-lbl { font-size: 0.72rem; font-weight: 700; color: #94a3b8; }
     .area-pill {
-      background: transparent;
-      border: 1px dashed #cbd5e1;
-      border-radius: 999px;
-      padding: 0.2rem 0.55rem;
-      font-size: 0.7rem;
-      font-weight: 700;
-      color: #64748b;
-      cursor: pointer;
-      font-family: inherit;
+      border-radius: 999px; padding: 0.28rem 0.7rem;
+      font-size: 0.74rem; font-weight: 700; cursor: pointer; font-family: inherit;
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      background: rgba(255, 255, 255, 0.5);
+      color: #475569;
+      backdrop-filter: blur(8px);
     }
-
-    .area-pill.on,
-    .area-pill:hover {
-      background: #e0f2fe;
-      border-color: #7dd3fc;
-      border-style: solid;
-      color: #0369a1;
+    .area-pill.on {
+      background: linear-gradient(145deg, #4ade80 0%, #22c55e 45%, #16a34a 100%);
+      color: #fff; border-color: transparent;
+      box-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.45) inset,
+        0 4px 12px rgba(22, 163, 74, 0.35);
     }
 
     .corridor-summary {
-      background: #ecfdf5;
-      border: 1px solid #a7f3d0;
-      border-radius: 12px;
-      padding: 0.75rem 0.95rem;
-      margin-bottom: 1.15rem;
+      margin: 0.5rem 0 1rem; padding: 0.85rem 1rem; border-radius: 14px;
+      background: rgba(232, 248, 241, 0.75);
+      border: 1px solid rgba(167, 243, 208, 0.9);
+      backdrop-filter: blur(10px);
     }
-
     .cs-head {
-      font-size: 0.68rem;
-      font-weight: 800;
-      color: #065f46;
-      letter-spacing: 0.05em;
-      margin-bottom: 0.4rem;
+      font-size: 0.7rem; font-weight: 800; letter-spacing: 0.04em;
+      color: #0b7f58; margin-bottom: 0.5rem;
     }
-
-    .cs-body {
-      display: flex;
-      flex-direction: column;
-      gap: 0.25rem;
-    }
-
-    .cs-point {
-      display: flex;
-      align-items: flex-start;
-      gap: 0.4rem;
-      font-size: 0.85rem;
-      color: #0f172a;
-    }
-
-    .cs-icon.g {
-      color: #0d9f6e;
-      font-size: 0.75rem;
-    }
-
-    .cs-icon.r {
-      color: #e11d48;
-      font-size: 0.75rem;
-    }
-
-    .cs-arrow {
-      margin-left: 0.85rem;
-      color: #94a3b8;
-      font-size: 0.8rem;
-    }
+    .cs-point { display: flex; gap: 0.5rem; align-items: flex-start; }
+    .cs-icon.g { color: #12b76a; }
+    .cs-icon.r { color: #e11d48; }
+    .cs-text { font-size: 0.88rem; color: #0f172a; }
+    .cs-arrow { margin: 0.2rem 0 0.2rem 0.15rem; color: #94a3b8; font-size: 0.85rem; }
 
     .row2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 0.85rem;
-      margin-bottom: 1.15rem;
+      display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;
     }
+    @media (max-width: 560px) { .row2 { grid-template-columns: 1fr; } }
 
-    @media (max-width: 560px) {
-      .row2 {
-        grid-template-columns: 1fr;
-      }
-    }
-
+    /* ===== GLASS DAY CHIPS ===== */
     .day-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.35rem;
+      display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.35rem;
     }
-
     .day-btn {
-      min-width: 44px;
-      height: 38px;
-      border-radius: 10px;
-      border: 1px solid #cbd5e1;
-      background: #f8fafc;
-      font-weight: 700;
-      font-size: 0.82rem;
-      color: #475569;
-      cursor: pointer;
-      font-family: inherit;
+      min-width: 48px; min-height: 40px; padding: 0 0.8rem;
+      border-radius: 999px; font-weight: 800; font-size: 0.82rem;
+      font-family: inherit; cursor: pointer; color: #475569;
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      background: rgba(255, 255, 255, 0.55);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.75) inset,
+        0 4px 14px rgba(15, 23, 42, 0.06);
+      transition: transform 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
     }
-
+    .day-btn:hover {
+      background: rgba(255, 255, 255, 0.88);
+      transform: translateY(-1px);
+    }
     .day-btn.on {
-      background: #0d9f6e;
-      border-color: #0d9f6e;
       color: #fff;
+      border-color: rgba(255, 255, 255, 0.35);
+      background: linear-gradient(145deg, #4ade80 0%, #22c55e 45%, #16a34a 100%);
+      box-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.45) inset,
+        0 -2px 5px rgba(0, 0, 0, 0.12) inset,
+        0 6px 14px rgba(22, 163, 74, 0.35);
+      position: relative;
     }
-
-    .actions {
-      display: flex;
-      gap: 0.65rem;
-      margin-top: 1.4rem;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 44px;
-      padding: 0.5rem 1.25rem;
-      border-radius: 999px;
-      font-weight: 800;
-      font-size: 0.88rem;
-      cursor: pointer;
-      border: none;
-      font-family: inherit;
-    }
-
-    .btn.primary {
-      background: #0d9f6e;
-      color: #fff;
-    }
-
-    .btn.ghost {
-      background: #fff;
-      border: 1px solid #cbd5e1;
-      color: #334155;
-    }
-
-    .btn:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
+    .day-btn.on::before {
+      content: '';
+      position: absolute;
+      left: 3px; right: 3px; top: 2px; height: 40%;
+      border-radius: 10px 10px 40% 40%;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.45), transparent);
+      pointer-events: none;
     }
 
     .err {
-      color: #e11d48;
-      font-size: 0.85rem;
-      margin: 0.5rem 0 0;
+      margin: 0.5rem 0; padding: 0.65rem 0.85rem; border-radius: 12px;
+      background: #fff1f2; color: #be123c; font-weight: 600; font-size: 0.88rem;
     }
-
     .ok {
-      color: #0d9f6e;
-      font-size: 0.85rem;
-      margin: 0.5rem 0 0;
+      margin: 0.5rem 0; padding: 0.65rem 0.85rem; border-radius: 12px;
+      background: #ecfdf5; color: #047857; font-weight: 600; font-size: 0.88rem;
     }
 
+    /* ===== GLASS ACTIONS ===== */
+    .actions {
+      display: flex; flex-wrap: wrap; gap: 0.65rem; margin-top: 1.15rem; align-items: center;
+    }
+    .btn {
+      min-height: 48px; padding: 0 1.35rem; border-radius: 999px;
+      font-weight: 800; font-size: 0.92rem; font-family: inherit;
+      cursor: pointer; border: none;
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .btn:active:not(:disabled) { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .btn.primary {
+      color: #fff;
+      background: linear-gradient(145deg, #4ade80 0%, #22c55e 45%, #16a34a 100%);
+      box-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.45) inset,
+        0 -2px 5px rgba(0, 0, 0, 0.12) inset,
+        0 8px 18px rgba(22, 163, 74, 0.38);
+      backdrop-filter: blur(8px);
+      position: relative;
+    }
+    .btn.primary::before {
+      content: '';
+      position: absolute;
+      left: 10%; right: 10%; top: 3px; height: 42%;
+      border-radius: 999px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.4), transparent);
+      pointer-events: none;
+    }
+    .btn.primary:hover:not(:disabled) { filter: brightness(1.05); }
+
+    .btn.ghost {
+      color: #475569;
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      background: rgba(255, 255, 255, 0.55);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+    }
+    .btn.ghost:hover { background: rgba(255, 255, 255, 0.92); }
+
+    @media (max-width: 560px) {
+      .actions { flex-direction: column; align-items: stretch; }
+      .actions .btn { width: 100%; }
+      .day-btn { flex: 1 1 calc(25% - 0.45rem); min-width: 0; }
+      .input-with-action { flex-direction: column; }
+      .btn-detect { width: 100%; }
+    }
   `]
 })
 export class RouteFormComponent implements OnInit {
-
   private http = inject(HttpClient);
-  private locationApi = inject(LocationApiService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
+  private locationApi = inject(LocationApiService);
 
   private api = (environment.apiUrl || '/api/v1').replace(/\/$/, '');
 
   isEdit = false;
   routeId: string | null = null;
 
-  // Default for NEW route
-  routeType = 'Driver';
+  routeType: 'Driver' | 'Passenger' = 'Passenger';
 
   sourceSearch = '';
-  sourceAddress = '';
-
-  private sourceLatitude: number | null = null;
-  private sourceLongitude: number | null = null;
-
   destinationSearch = '';
+  sourceAddress = '';
   destinationAddress = '';
+  sourceSelectedAddress = '';
+  destinationSelectedAddress = '';
 
-  private destinationLatitude: number | null = null;
-  private destinationLongitude: number | null = null;
-
-  sourceSuggestions = signal<CommutePlace[]>([]);
-  destSuggestions = signal<CommutePlace[]>([]);
-
-  sourceSearching = signal(false);
-  destSearching = signal(false);
-
-  private sourceSelectedAddress = '';
-  private destinationSelectedAddress = '';
-
-  activeSourceArea: string | null = null;
-  activeDestArea: string | null = null;
+  sourceLatitude: number | null = null;
+  sourceLongitude: number | null = null;
+  destinationLatitude: number | null = null;
+  destinationLongitude: number | null = null;
 
   preferredDepartureTime = '08:00';
   timeToleranceMinutes = 15;
-
   availableSeats = 3;
   estimatedFare: number | null = null;
+
+  activeSourceArea: string | null = null;
+  activeDestArea: string | null = null;
 
   days: DayOption[] = [
     { key: 'monday', label: 'Mon', active: true },
@@ -1156,14 +581,16 @@ export class RouteFormComponent implements OnInit {
     { key: 'sunday', label: 'Sun', active: false }
   ];
 
+  sourceSuggestions = signal<CommutePlace[]>([]);
+  destSuggestions = signal<CommutePlace[]>([]);
+  sourceSearching = signal(false);
+  destSearching = signal(false);
   busy = signal(false);
   err = signal('');
   msg = signal('');
 
   ngOnInit(): void {
-
     const id = this.route.snapshot.paramMap.get('id');
-
     if (id) {
       this.isEdit = true;
       this.routeId = id;
@@ -1171,245 +598,141 @@ export class RouteFormComponent implements OnInit {
     }
   }
 
-  /**
-   * Loads an existing route.
-   *
-   * IMPORTANT:
-   * Current backend response does not contain routeType/isDriverRoute.
-   * Therefore we use backend value when available and localStorage as
-   * fallback so Driver does not become Passenger.
-   */
-  private loadExistingRoute(id: string): void {
-
+  loadExistingRoute(id: string): void {
     this.busy.set(true);
+    this.err.set('');
 
     this.http.get<any>(`${this.api}/routes/${id}`).subscribe({
-
       next: (res) => {
-
-        console.log('================================');
-        console.log('===== EDIT ROUTE RESPONSE =====');
-        console.log('FULL RESPONSE:', res);
-
         const d = res?.data ?? res;
+        if (!d) {
+          this.busy.set(false);
+          this.err.set('Route not found.');
+          return;
+        }
 
-        console.log('ROUTE DATA:', d);
+        const savedType = localStorage.getItem(`routeType_${id}`);
+        const backendType =
+          d.routeType ||
+          (d.isDriverRoute === true ? 'Driver' : d.isDriverRoute === false ? 'Passenger' : null);
 
-        if (d) {
+        this.routeType =
+          (backendType as any) ||
+          (savedType as any) ||
+          'Passenger';
 
-          console.log('routeType:', d?.routeType);
-          console.log('isDriverRoute:', d?.isDriverRoute);
-          console.log('availableSeats:', d?.availableSeats);
+        console.log('FINAL EDIT ROUTE TYPE:', this.routeType);
 
-          /*
-           * Determine Driver / Passenger.
-           *
-           * Priority:
-           * 1. isDriverRoute from backend
-           * 2. routeType from backend
-           * 3. other possible backend aliases
-           * 4. localStorage saved when route was created
-           * 5. current default
-           */
+        this.sourceAddress = d.sourceAddress || '';
+        this.sourceSearch = d.sourceAddress || '';
+        this.sourceSelectedAddress = this.sourceAddress;
 
-          const backendIsDriver =
-            d?.isDriverRoute === true ||
-            d?.isDriver === true ||
-            d?.driverRoute === true;
+        this.destinationAddress = d.destinationAddress || '';
+        this.destinationSearch = d.destinationAddress || '';
+        this.destinationSelectedAddress = this.destinationAddress;
 
-          const backendRouteType =
-            String(
-              d?.routeType ??
-              d?.type ??
-              ''
-            ).trim().toLowerCase();
+        this.sourceLatitude = d?.sourceLatitude ?? null;
+        this.sourceLongitude = d?.sourceLongitude ?? null;
+        this.destinationLatitude = d?.destinationLatitude ?? null;
+        this.destinationLongitude = d?.destinationLongitude ?? null;
 
-          const savedRouteType =
-            localStorage.getItem(`routeType_${id}`);
+        if (d.preferredDepartureTime) {
+          const t = String(d.preferredDepartureTime);
+          this.preferredDepartureTime = /^\d{2}:\d{2}/.test(t)
+            ? t.slice(0, 5)
+            : this.preferredDepartureTime;
+        }
 
-          if (backendIsDriver) {
+        if (d.maximumTimeToleranceMinutes != null) {
+          this.timeToleranceMinutes = Number(d.maximumTimeToleranceMinutes);
+        }
 
-            this.routeType = 'Driver';
+        if (d.estimatedFare != null) {
+          this.estimatedFare = Number(d.estimatedFare);
+        }
 
-          } else if (backendRouteType === 'driver') {
+        const backendSeats =
+          d?.availableSeats ??
+          d?.availableSeatCount ??
+          d?.seatsAvailable ??
+          d?.seatCount;
 
-            this.routeType = 'Driver';
+        if (backendSeats != null && !Number.isNaN(Number(backendSeats))) {
+          this.availableSeats = Number(backendSeats);
+        } else {
+          const localSeats = localStorage.getItem(`availableSeats_${id}`);
+          if (localSeats) this.availableSeats = Number(localSeats) || this.availableSeats;
+        }
 
-          } else if (backendRouteType === 'passenger') {
+        this.days.forEach((day) => { day.active = false; });
 
-            this.routeType = 'Passenger';
-
-          } else if (savedRouteType === 'Driver') {
-
-            this.routeType = 'Driver';
-
-          } else if (savedRouteType === 'Passenger') {
-
-            this.routeType = 'Passenger';
-
-          } else {
-
-            /*
-             * Do NOT automatically turn an existing route into Passenger
-             * just because the backend omitted route type.
-             *
-             * Keep Driver as the safe fallback because the component's
-             * default route type is Driver.
-             */
-            this.routeType = 'Driver';
-          }
-
-          console.log(
-            'FINAL EDIT ROUTE TYPE:',
-            this.routeType
-          );
-
-          this.sourceAddress = d.sourceAddress || '';
-          this.sourceSearch = d.sourceAddress || '';
-          this.sourceSelectedAddress = this.sourceAddress;
-
-          this.destinationAddress = d.destinationAddress || '';
-          this.destinationSearch = d.destinationAddress || '';
-          this.destinationSelectedAddress = this.destinationAddress;
-
-          this.sourceLatitude =
-            d?.sourceLatitude ?? null;
-
-          this.sourceLongitude =
-            d?.sourceLongitude ?? null;
-
-          this.destinationLatitude =
-            d?.destinationLatitude ?? null;
-
-          this.destinationLongitude =
-            d?.destinationLongitude ?? null;
-
-          if (d.preferredDepartureTime) {
-
-            const t = String(d.preferredDepartureTime);
-
-            this.preferredDepartureTime =
-              /^\d{2}:\d{2}/.test(t)
-                ? t.slice(0, 5)
-                : this.preferredDepartureTime;
-          }
-
-          if (d.maximumTimeToleranceMinutes != null) {
-
-            this.timeToleranceMinutes =
-              Number(d.maximumTimeToleranceMinutes);
-          }
-
-          if (d.estimatedFare != null) {
-
-            this.estimatedFare =
-              Number(d.estimatedFare);
-          }
-
-          /*
-           * Load available seats when backend provides them.
-           *
-           * Support a few possible property names because the current
-           * backend response is not returning availableSeats yet.
-           */
-          const backendSeats =
-            d?.availableSeats ??
-            d?.availableSeatCount ??
-            d?.seatsAvailable ??
-            d?.seatCount;
-
-          if (
-            backendSeats != null &&
-            !Number.isNaN(Number(backendSeats))
-          ) {
-
-            this.availableSeats =
-              Number(backendSeats);
-          }
-
-          if (
-            d.schedules &&
-            Array.isArray(d.schedules)
-          ) {
-
-            this.days.forEach((day) => {
-
-              const matched = d.schedules.find(
-                (s: any) =>
-                  s.dayOfWeek?.toLowerCase() === day.key ||
-                  s.day?.toLowerCase() === day.key
-              );
-
-              if (matched) {
-
-                day.active =
-                  matched.isActive ?? true;
+        const schedList = d.schedules || d.rideSchedules || [];
+        if (Array.isArray(schedList) && schedList.length) {
+          this.days.forEach((day) => {
+            for (const s of schedList) {
+              if (s && typeof s === 'object') {
+                const key = day.key;
+                const pascal = key.charAt(0).toUpperCase() + key.slice(1);
+                if (s[key] === true || s[pascal] === true) {
+                  day.active = true;
+                }
+                if (
+                  String(s.dayOfWeek || s.day || s.dayName || '').toLowerCase() === key
+                ) {
+                  day.active = s.isActive !== false;
+                }
               }
-            });
-          }
+            }
+          });
+        } else {
+          this.days.forEach((day) => {
+            const key = day.key;
+            const pascal = key.charAt(0).toUpperCase() + key.slice(1);
+            if (d[key] === true || d[pascal] === true) day.active = true;
+          });
+        }
+
+        if (!this.days.some((d) => d.active)) {
+          this.days.forEach((day) => {
+            day.active = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'].includes(day.key);
+          });
         }
 
         this.busy.set(false);
       },
-
       error: (e) => {
-
-        console.error(
-          'Failed to load route:',
-          e
-        );
-
+        console.error('Failed to load route:', e);
         this.busy.set(false);
-
-        this.err.set(
-          'Could not load route details.'
-        );
+        this.err.set('Could not load route details.');
       }
     });
   }
 
-  // ---------------------------------------------------------
-  // SOURCE PLACE METHODS
-  // ---------------------------------------------------------
-
   onSourceSearchInput(): void {
-
     this.activeSourceArea = null;
-
     const q = this.sourceSearch.trim();
-
-    // If the user edits the text after selecting a place, invalidate the
-    // previous coordinates so we never save coordinates for a different name.
     if (q !== this.sourceSelectedAddress) {
       this.sourceLatitude = null;
       this.sourceLongitude = null;
       this.sourceAddress = '';
     }
-
     this.sourceSuggestions.set([]);
   }
 
   searchSourcePlace(): void {
-
     const q = this.sourceSearch.trim();
-
     if (q.length < 2) {
       this.err.set('Please enter at least 2 characters for the pickup place.');
       return;
     }
-
     this.err.set('');
     this.sourceSearching.set(true);
-
     this.locationApi.search(q).subscribe({
       next: (response) => {
         const results = response?.data ?? [];
-
         const mapped = results.map((p: PlaceSearchResult) => this.toCommutePlace(p));
-
         this.sourceSuggestions.set(mapped);
         this.sourceSearching.set(false);
-
         if (!mapped.length) {
           this.err.set(`No place found for "${q}". Try adding the city, e.g. "${q}, Islamabad".`);
         }
@@ -1425,7 +748,6 @@ export class RouteFormComponent implements OnInit {
 
   private toCommutePlace(p: PlaceSearchResult): CommutePlace {
     const parts = p.displayName.split(',').map((x: string) => x.trim()).filter(Boolean);
-
     return {
       name: p.displayName,
       lat: p.latitude,
@@ -1436,75 +758,42 @@ export class RouteFormComponent implements OnInit {
   }
 
   filterSourceByArea(area: string): void {
-
     if (this.activeSourceArea === area) {
-
       this.activeSourceArea = null;
       this.onSourceSearchInput();
-
       return;
     }
-
     this.activeSourceArea = area;
-
     if (area === 'University') {
-
       this.sourceSuggestions.set(
-        RAWALPINDI_ISLAMABAD_PLACES
-          .filter(
-            (p) => p.category === 'University'
-          )
-          .slice(0, 8)
+        RAWALPINDI_ISLAMABAD_PLACES.filter((p) => p.category === 'University').slice(0, 8)
       );
-
     } else if (area === 'Commercial') {
-
       this.sourceSuggestions.set(
-        RAWALPINDI_ISLAMABAD_PLACES
-          .filter(
-            (p) => p.category === 'Commercial'
-          )
-          .slice(0, 8)
+        RAWALPINDI_ISLAMABAD_PLACES.filter((p) => p.category === 'Commercial').slice(0, 8)
       );
-
     } else {
-
       this.sourceSuggestions.set(
-        RAWALPINDI_ISLAMABAD_PLACES
-          .filter(
-            (p) => p.area === area
-          )
-          .slice(0, 8)
+        RAWALPINDI_ISLAMABAD_PLACES.filter((p) => p.area === area).slice(0, 8)
       );
     }
   }
 
   selectSource(p: CommutePlace): void {
-
     this.sourceAddress = p.name;
     this.sourceSearch = p.name;
-
     this.sourceLatitude = p.lat;
     this.sourceLongitude = p.lng;
     this.sourceSelectedAddress = p.name;
-
     this.sourceSuggestions.set([]);
     this.activeSourceArea = null;
   }
 
   pickQuickSource(name: string): void {
-
-    const place =
-      RAWALPINDI_ISLAMABAD_PLACES.find(
-        (p) => p.name === name
-      );
-
+    const place = RAWALPINDI_ISLAMABAD_PLACES.find((p) => p.name === name);
     if (place) {
-
       this.selectSource(place);
-
     } else {
-
       this.sourceAddress = name;
       this.sourceSearch = name;
       this.sourceSelectedAddress = name;
@@ -1512,25 +801,19 @@ export class RouteFormComponent implements OnInit {
   }
 
   detectCurrentLocationForSource(): void {
-
     if (!navigator.geolocation) {
       this.err.set('Geolocation is not supported by your browser.');
       return;
     }
-
     this.busy.set(true);
     this.err.set('');
     this.msg.set('');
-
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const lat = +pos.coords.latitude.toFixed(6);
         const lng = +pos.coords.longitude.toFixed(6);
-
         this.sourceLatitude = lat;
         this.sourceLongitude = lng;
-
-        // Real reverse geocode — do NOT snap to nearest hardcoded place (COMSATS bug)
         this.http.get<any>(`${this.api}/geo/reverse?lat=${lat}&lng=${lng}`).subscribe({
           next: (r) => {
             const name =
@@ -1539,7 +822,6 @@ export class RouteFormComponent implements OnInit {
               r?.data?.formattedAddress ||
               r?.displayName ||
               `${lat}, ${lng}`;
-
             this.sourceAddress = name;
             this.sourceSearch = name;
             this.sourceSelectedAddress = name;
@@ -1565,24 +847,19 @@ export class RouteFormComponent implements OnInit {
   }
 
   detectCurrentLocationForDestination(): void {
-
     if (!navigator.geolocation) {
       this.err.set('Geolocation is not supported by your browser.');
       return;
     }
-
     this.busy.set(true);
     this.err.set('');
     this.msg.set('');
-
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const lat = +pos.coords.latitude.toFixed(6);
         const lng = +pos.coords.longitude.toFixed(6);
-
         this.destinationLatitude = lat;
         this.destinationLongitude = lng;
-
         this.http.get<any>(`${this.api}/geo/reverse?lat=${lat}&lng=${lng}`).subscribe({
           next: (r) => {
             const name =
@@ -1591,7 +868,6 @@ export class RouteFormComponent implements OnInit {
               r?.data?.formattedAddress ||
               r?.displayName ||
               `${lat}, ${lng}`;
-
             this.destinationAddress = name;
             this.destinationSearch = name;
             this.destinationSelectedAddress = name;
@@ -1616,46 +892,31 @@ export class RouteFormComponent implements OnInit {
     );
   }
 
-  // ---------------------------------------------------------
-  // DESTINATION PLACE METHODS
-  // ---------------------------------------------------------
-
   onDestSearchInput(): void {
-
     this.activeDestArea = null;
-
     const q = this.destinationSearch.trim();
-
     if (q !== this.destinationSelectedAddress) {
       this.destinationLatitude = null;
       this.destinationLongitude = null;
       this.destinationAddress = '';
     }
-
     this.destSuggestions.set([]);
   }
 
   searchDestinationPlace(): void {
-
     const q = this.destinationSearch.trim();
-
     if (q.length < 2) {
       this.err.set('Please enter at least 2 characters for the destination place.');
       return;
     }
-
     this.err.set('');
     this.destSearching.set(true);
-
     this.locationApi.search(q).subscribe({
       next: (response) => {
         const results = response?.data ?? [];
-
         const mapped = results.map((p: PlaceSearchResult) => this.toCommutePlace(p));
-
         this.destSuggestions.set(mapped);
         this.destSearching.set(false);
-
         if (!mapped.length) {
           this.err.set(`No place found for "${q}". Try adding the city, e.g. "${q}, Islamabad".`);
         }
@@ -1670,473 +931,185 @@ export class RouteFormComponent implements OnInit {
   }
 
   filterDestByArea(area: string): void {
-
     if (this.activeDestArea === area) {
-
       this.activeDestArea = null;
       this.onDestSearchInput();
-
       return;
     }
-
     this.activeDestArea = area;
-
     if (area === 'University') {
-
       this.destSuggestions.set(
-        RAWALPINDI_ISLAMABAD_PLACES
-          .filter(
-            (p) => p.category === 'University'
-          )
-          .slice(0, 8)
+        RAWALPINDI_ISLAMABAD_PLACES.filter((p) => p.category === 'University').slice(0, 8)
       );
-
     } else if (area === 'Commercial') {
-
       this.destSuggestions.set(
-        RAWALPINDI_ISLAMABAD_PLACES
-          .filter(
-            (p) => p.category === 'Commercial'
-          )
-          .slice(0, 8)
+        RAWALPINDI_ISLAMABAD_PLACES.filter((p) => p.category === 'Commercial').slice(0, 8)
       );
-
     } else {
-
       this.destSuggestions.set(
-        RAWALPINDI_ISLAMABAD_PLACES
-          .filter(
-            (p) => p.area === area
-          )
-          .slice(0, 8)
+        RAWALPINDI_ISLAMABAD_PLACES.filter((p) => p.area === area).slice(0, 8)
       );
     }
   }
 
   selectDest(p: CommutePlace): void {
-
     this.destinationAddress = p.name;
     this.destinationSearch = p.name;
-
     this.destinationLatitude = p.lat;
     this.destinationLongitude = p.lng;
     this.destinationSelectedAddress = p.name;
-
     this.destSuggestions.set([]);
     this.activeDestArea = null;
   }
 
   pickQuickDest(name: string): void {
-
-    const place =
-      RAWALPINDI_ISLAMABAD_PLACES.find(
-        (p) => p.name === name
-      );
-
+    const place = RAWALPINDI_ISLAMABAD_PLACES.find((p) => p.name === name);
     if (place) {
-
       this.selectDest(place);
-
     } else {
-
       this.destinationAddress = name;
       this.destinationSearch = name;
       this.destinationSelectedAddress = name;
     }
   }
 
-  // ---------------------------------------------------------
-  // DAYS
-  // ---------------------------------------------------------
-
   toggleDay(d: DayOption): void {
-
     d.active = !d.active;
   }
 
-  // ---------------------------------------------------------
-  // SUBMIT
-  // ---------------------------------------------------------
-
   submit(): void {
-
     this.err.set('');
     this.msg.set('');
 
-    const src =
-      (this.sourceAddress ||
-        this.sourceSearch).trim();
+    const src = (this.sourceAddress || this.sourceSearch).trim();
+    const dst = (this.destinationAddress || this.destinationSearch).trim();
 
-    const dst =
-      (this.destinationAddress ||
-        this.destinationSearch).trim();
-
-    // A route must use coordinates selected from a real geocoding result.
-    // Never fall back to Pakistan default coordinates.
     if (!src) {
       this.err.set('Please search and select a source / pickup place.');
       return;
     }
-
     if (!dst) {
       this.err.set('Please search and select a destination place.');
       return;
     }
 
-    if (
-      this.sourceLatitude == null ||
-      this.sourceLongitude == null ||
-      this.sourceSelectedAddress !== src
-    ) {
+    const sourceOk =
+      this.sourceLatitude != null &&
+      this.sourceLongitude != null &&
+      (!this.sourceSelectedAddress || this.sourceSelectedAddress === src || this.isEdit);
+
+    const destOk =
+      this.destinationLatitude != null &&
+      this.destinationLongitude != null &&
+      (!this.destinationSelectedAddress || this.destinationSelectedAddress === dst || this.isEdit);
+
+    if (!sourceOk) {
       this.err.set('Please press Search and select the source place from the results.');
       return;
     }
-
-    if (
-      this.destinationLatitude == null ||
-      this.destinationLongitude == null ||
-      this.destinationSelectedAddress !== dst
-    ) {
+    if (!destOk) {
       this.err.set('Please press Search and select the destination place from the results.');
       return;
     }
 
-    // Validate days
-    const hasAnyDay =
-      this.days.some(
-        (d) => d.active
-      );
+    this.sourceAddress = src;
+    this.sourceSelectedAddress = src;
+    this.destinationAddress = dst;
+    this.destinationSelectedAddress = dst;
 
-    if (!hasAnyDay) {
-      this.err.set(
-        'Please select at least one active day of the week.'
-      );
+    if (!this.days.some((d) => d.active)) {
+      this.err.set('Please select at least one active day of the week.');
       return;
     }
 
-    // -------------------------------------------------------
-    // TIME
-    // -------------------------------------------------------
-
-    const cleanTime =
-      (this.preferredDepartureTime ||
-        '08:00')
-        .trim()
-        .slice(0, 5);
-
-    // -------------------------------------------------------
-    // SCHEDULE
-    // -------------------------------------------------------
+    const cleanTime = (this.preferredDepartureTime || '08:00').trim().slice(0, 5);
 
     const scheduleDto = {
-
-      monday:
-        this.days.find(
-          (d) => d.key === 'monday'
-        )?.active ?? false,
-
-      tuesday:
-        this.days.find(
-          (d) => d.key === 'tuesday'
-        )?.active ?? false,
-
-      wednesday:
-        this.days.find(
-          (d) => d.key === 'wednesday'
-        )?.active ?? false,
-
-      thursday:
-        this.days.find(
-          (d) => d.key === 'thursday'
-        )?.active ?? false,
-
-      friday:
-        this.days.find(
-          (d) => d.key === 'friday'
-        )?.active ?? false,
-
-      saturday:
-        this.days.find(
-          (d) => d.key === 'saturday'
-        )?.active ?? false,
-
-      sunday:
-        this.days.find(
-          (d) => d.key === 'sunday'
-        )?.active ?? false,
-
+      monday: this.days.find((d) => d.key === 'monday')?.active ?? false,
+      tuesday: this.days.find((d) => d.key === 'tuesday')?.active ?? false,
+      wednesday: this.days.find((d) => d.key === 'wednesday')?.active ?? false,
+      thursday: this.days.find((d) => d.key === 'thursday')?.active ?? false,
+      friday: this.days.find((d) => d.key === 'friday')?.active ?? false,
+      saturday: this.days.find((d) => d.key === 'saturday')?.active ?? false,
+      sunday: this.days.find((d) => d.key === 'sunday')?.active ?? false,
       isActive: true
     };
 
-    // -------------------------------------------------------
-    // ROUTE PAYLOAD
-    // -------------------------------------------------------
-
-    const isDriver =
-      this.routeType === 'Driver';
+    const isDriver = this.routeType === 'Driver';
 
     const payload: any = {
-
-      sourceAddress:
-        this.sourceAddress,
-
-      destinationAddress:
-        this.destinationAddress,
-
-      sourceLatitude:
-        this.sourceLatitude,
-
-      sourceLongitude:
-        this.sourceLongitude,
-
-      destinationLatitude:
-        this.destinationLatitude,
-
-      destinationLongitude:
-        this.destinationLongitude,
-
-      preferredDepartureTime:
-        cleanTime,
-
-      maximumTimeToleranceMinutes:
-        Number(
-          this.timeToleranceMinutes
-        ),
-
-      /*
-       * IMPORTANT
-       */
-      isDriverRoute:
-        isDriver,
-
-      routeType:
-        this.routeType,
-
-      isActive:
-        true,
-
-      schedules: [
-        scheduleDto
-      ],
-
-      monday:
-        scheduleDto.monday,
-
-      tuesday:
-        scheduleDto.tuesday,
-
-      wednesday:
-        scheduleDto.wednesday,
-
-      thursday:
-        scheduleDto.thursday,
-
-      friday:
-        scheduleDto.friday,
-
-      saturday:
-        scheduleDto.saturday,
-
-      sunday:
-        scheduleDto.sunday
+      sourceAddress: src,
+      destinationAddress: dst,
+      sourceLatitude: this.sourceLatitude,
+      sourceLongitude: this.sourceLongitude,
+      destinationLatitude: this.destinationLatitude,
+      destinationLongitude: this.destinationLongitude,
+      preferredDepartureTime: cleanTime,
+      maximumTimeToleranceMinutes: Number(this.timeToleranceMinutes),
+      isDriverRoute: isDriver,
+      routeType: this.routeType,
+      isActive: true,
+      schedules: [scheduleDto],
+      monday: scheduleDto.monday,
+      tuesday: scheduleDto.tuesday,
+      wednesday: scheduleDto.wednesday,
+      thursday: scheduleDto.thursday,
+      friday: scheduleDto.friday,
+      saturday: scheduleDto.saturday,
+      sunday: scheduleDto.sunday
     };
 
-    // -------------------------------------------------------
-    // DRIVER DETAILS
-    // -------------------------------------------------------
-
     if (isDriver) {
-
-      payload.availableSeats =
-        Number(
-          this.availableSeats
-        );
-
-      if (
-        this.estimatedFare != null
-      ) {
-
-        payload.estimatedFare =
-          Number(
-            this.estimatedFare
-          );
+      payload.availableSeats = Number(this.availableSeats);
+      if (this.estimatedFare != null) {
+        payload.estimatedFare = Number(this.estimatedFare);
       }
-
     } else {
-
-      /*
-       * Passenger routes don't offer seats.
-       */
       payload.availableSeats = 0;
     }
 
-    // -------------------------------------------------------
-    // DEBUG
-    // -------------------------------------------------------
-
-    console.log('====================================');
-    console.log('===== ROUTE SAVE PAYLOAD =====');
-    console.log('routeType:', this.routeType);
-    console.log('isDriverRoute:', isDriver);
-    console.log('availableSeats:', payload.availableSeats);
-    console.log('FULL PAYLOAD:', payload);
-    console.log('====================================');
-
+    console.log('ROUTE SAVE PAYLOAD:', payload);
     this.busy.set(true);
-
-    // -------------------------------------------------------
-    // CREATE OR UPDATE
-    // -------------------------------------------------------
 
     const req$ =
       this.isEdit && this.routeId
-
-        ? this.http.put<any>(
-            `${this.api}/routes/${this.routeId}`,
-            payload
-          )
-
-        : this.http.post<any>(
-            `${this.api}/routes`,
-            payload
-          );
+        ? this.http.put<any>(`${this.api}/routes/${this.routeId}`, payload)
+        : this.http.post<any>(`${this.api}/routes`, payload);
 
     req$.subscribe({
-
       next: (res) => {
-
-        console.log('====================================');
-        console.log('===== ROUTE SAVE RESPONSE =====');
-        console.log(res);
-
-        console.log(
-          'Saved route type:',
-          res?.data?.routeType
-        );
-
-        console.log(
-          'Saved isDriverRoute:',
-          res?.data?.isDriverRoute
-        );
-
-        console.log(
-          'Saved availableSeats:',
-          res?.data?.availableSeats
-        );
-
-        console.log('====================================');
-
-        /*
-         * IMPORTANT FALLBACK
-         *
-         * The current backend response does NOT return
-         * routeType/isDriverRoute.
-         *
-         * Save the route type locally using the route ID.
-         * When Edit is opened, loadExistingRoute() will use
-         * this value if backend doesn't return the field.
-         */
-
-        const savedRouteId =
-          res?.data?.id ||
-          this.routeId;
-
+        const savedRouteId = res?.data?.id || this.routeId;
         if (savedRouteId) {
-
-          localStorage.setItem(
-            `routeType_${savedRouteId}`,
-            this.routeType
-          );
-
+          localStorage.setItem(`routeType_${savedRouteId}`, this.routeType);
           if (isDriver) {
-
-            localStorage.setItem(
-              `availableSeats_${savedRouteId}`,
-              String(
-                Number(
-                  this.availableSeats
-                )
-              )
-            );
+            localStorage.setItem(`availableSeats_${savedRouteId}`, String(Number(this.availableSeats)));
           }
         }
-
         this.busy.set(false);
-
         this.msg.set(
-          res?.message ||
-          (
-            this.isEdit
-              ? 'Route updated successfully!'
-              : 'Route published successfully!'
-          )
+          res?.message || (this.isEdit ? 'Route updated successfully!' : 'Route published successfully!')
         );
-
         setTimeout(() => {
-
-          this.router.navigateByUrl(
-            '/app/routes'
-          );
-
-        }, 800);
+          this.router.navigateByUrl('/app/routes?refresh=' + Date.now());
+        }, 500);
       },
-
       error: (e) => {
-
-        console.error(
-          '===== ROUTE SAVE ERROR =====',
-          e
-        );
-
+        console.error('ROUTE SAVE ERROR', e);
         this.busy.set(false);
-
-        const errs =
-          e.error?.errors;
-
-        if (
-          Array.isArray(errs) &&
-          errs.length > 0
-        ) {
-
-          this.err.set(
-            errs.join(' ')
-          );
-
-        } else if (
-          typeof errs === 'object' &&
-          errs !== null
-        ) {
-
-          const msgs =
-            Object.values(errs)
-              .flat()
-              .join(' ');
-
-          this.err.set(
-            msgs ||
-            e.error?.message ||
-            'Validation failed. Please verify fields.'
-          );
-
+        const errs = e.error?.errors;
+        if (Array.isArray(errs) && errs.length > 0) {
+          this.err.set(errs.join(' '));
+        } else if (typeof errs === 'object' && errs !== null) {
+          const msgs = Object.values(errs).flat().join(' ');
+          this.err.set(msgs || e.error?.message || 'Validation failed. Please verify fields.');
         } else {
-
-          this.err.set(
-            e.error?.message ||
-            'Failed to save route. Please verify fields.'
-          );
+          this.err.set(e.error?.message || 'Failed to save route. Please verify fields.');
         }
       }
     });
   }
 
-  // ---------------------------------------------------------
-  // CANCEL
-  // ---------------------------------------------------------
-
   cancel(): void {
-
-    this.router.navigateByUrl(
-      '/app/routes'
-    );
+    this.router.navigateByUrl('/app/routes');
   }
 }

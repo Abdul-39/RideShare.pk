@@ -1,112 +1,182 @@
+
 import { Component, OnInit, inject, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { HttpClient } from '@angular/common/http';
-import { environment } from '../../../environments/environment';
+import { NotificationService } from '../../core/services/notification.service';
 
 type Filter = 'all' | 'rides' | 'sos';
 
+/** Phase 7 — Glass notifications */
 @Component({
   selector: 'app-notifications',
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div class="rs-page">
-      <header class="head">
-        <div>
-          <div class="chips">
-            <span class="chip">Inbox &amp; Alerts</span>
-            <span class="chip gold">Real-time updates</span>
-          </div>
-          <h1>Notifications</h1>
-          <p class="sub">Ride confirmations, ratings, chat, and emergency telemetry.</p>
-        </div>
-        <button type="button" class="btn ghost" (click)="markAll()" [disabled]="busy()">Mark all read</button>
-      </header>
-
-      <div class="filters">
-        <button type="button" [class.on]="filter()==='all'" (click)="filter.set('all')">All ({{ items().length }})</button>
-        <button type="button" [class.on]="filter()==='rides'" (click)="filter.set('rides')">Rides &amp; Confirmations</button>
-        <button type="button" [class.on]="filter()==='sos'" (click)="filter.set('sos')">SOS &amp; Safety</button>
+<div class="page">
+  <header class="head">
+    <div>
+      <div class="chips">
+        <span class="chip">Inbox &amp; Alerts</span>
+        <span class="chip gold">Real-time updates</span>
       </div>
-
-      @if (err()) { <p class="err">{{ err() }}</p> }
-      @if (loading()) { <p class="muted">Loading…</p> }
-
-      <div class="list">
-        @for (n of visible(); track n.id || $index) {
-          <article class="card" [class.unread]="!n.isRead" [class.sos]="isSos(n)">
-            <div class="icon">{{ icon(n) }}</div>
-            <div class="body">
-              <div class="title-row">
-                <strong>{{ n.title || n.type || 'Notification' }}</strong>
-                @if (!n.isRead) { <span class="dot"></span> }
-                @if (isSos(n)) { <span class="badge">CRITICAL SOS</span> }
-              </div>
-              <p>{{ n.message || n.body || n.content }}</p>
-              <p class="muted">{{ formatDate(n.createdAt || n.sentAt) }} · {{ n.type || n.category || 'Update' }}</p>
-            </div>
-            @if (!n.isRead) {
-              <button type="button" class="btn tiny" (click)="markOne(n)">Read</button>
-            }
-          </article>
-        } @empty {
-          @if (!loading()) {
-            <p class="muted">No notifications in this filter.</p>
-          }
-        }
-      </div>
+      <h1>Notifications</h1>
+      <p class="sub">Ride confirmations, ratings, chat, and emergency alerts.</p>
     </div>
+    <button
+      type="button"
+      class="btn-ghost"
+      (click)="markAll()"
+      [disabled]="busy() || items().length === 0">
+      Mark all read
+    </button>
+  </header>
+
+  <div class="filters">
+    <button
+      type="button"
+      class="fchip"
+      [class.on]="filter()==='all'"
+      (click)="filter.set('all')">
+      All ({{ items().length }})
+    </button>
+
+    <button
+      type="button"
+      class="fchip"
+      [class.on]="filter()==='rides'"
+      (click)="filter.set('rides')">
+      Rides
+    </button>
+
+    <button
+      type="button"
+      class="fchip"
+      [class.on]="filter()==='sos'"
+      (click)="filter.set('sos')">
+      SOS &amp; Safety
+    </button>
+  </div>
+
+  @if (err()) {
+    <p class="err">{{ err() }}</p>
+  }
+
+  @if (loading()) {
+    <p class="muted">Loading…</p>
+  }
+
+  <div class="list">
+    @for (n of visible(); track n.id || $index) {
+      <article
+        class="card"
+        [class.unread]="!n.isRead"
+        [class.sos]="isSos(n)">
+
+        <div class="icon" [class.sos-ico]="isSos(n)">
+          {{ icon(n) }}
+        </div>
+
+        <div class="body">
+          <div class="title-row">
+            <strong>{{ n.title || n.type || 'Notification' }}</strong>
+
+            @if (!n.isRead) {
+              <span class="dot"></span>
+            }
+
+            @if (isSos(n)) {
+              <span class="badge">CRITICAL SOS</span>
+            }
+          </div>
+
+          <p class="msg">
+            {{ n.message || n.body || n.content }}
+          </p>
+
+          <p class="meta">
+            {{ formatDate(n.createdAt || n.sentAt) }}
+            ·
+            {{ n.type || n.category || 'Update' }}
+          </p>
+        </div>
+
+        @if (!n.isRead) {
+          <button
+            type="button"
+            class="btn-read"
+            (click)="markOne(n)">
+            Read
+          </button>
+        }
+      </article>
+    } @empty {
+      @if (!loading()) {
+        <div class="empty card">
+          <div class="eico">🔔</div>
+          <p>No notifications in this filter.</p>
+        </div>
+      }
+    }
+  </div>
+</div>
   `,
   styles: [`
-    .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
-    .chips { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.35rem; }
-    .chip {
-      font-size: 0.72rem; font-weight: 800; padding: 0.25rem 0.65rem; border-radius: 999px;
-      background: #e8f8f1; color: #0b7f58;
-    }
-    .chip.gold { background: #fff7cc; color: #a16207; }
-    h1 { margin: 0; font-size: 1.4rem; font-weight: 800; }
-    .sub { margin: 0.3rem 0 0; color: #64748b; font-size: 0.9rem; }
-    .filters {
-      display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 1rem;
-      background: #fff; border: 1px solid #e2e8f0; border-radius: 999px; padding: 0.3rem; width: fit-content;
-    }
-    .filters button {
-      border: none; background: transparent; padding: 0.45rem 0.9rem; border-radius: 999px;
-      font-weight: 800; font-size: 0.82rem; color: #64748b; cursor: pointer;
-    }
-    .filters button.on { background: #0d9f6e; color: #fff; }
-    .list { display: flex; flex-direction: column; gap: 0.55rem; }
-    .card {
-      display: flex; gap: 0.75rem; align-items: flex-start;
-      background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 0.95rem 1rem;
-    }
-    .card.unread { border-color: #b7ebc9; background: #f6fffb; }
-    .card.sos { border-color: #fecdd3; background: #fff1f2; }
-    .icon {
-      width: 40px; height: 40px; border-radius: 12px; background: #e8f8f1;
-      display: grid; place-items: center; flex-shrink: 0; font-size: 1.1rem;
-    }
-    .body { flex: 1; min-width: 0; }
-    .title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
-    .dot { width: 8px; height: 8px; border-radius: 50%; background: #0d9f6e; }
-    .badge {
-      font-size: 0.68rem; font-weight: 800; padding: 0.2rem 0.5rem; border-radius: 999px;
-      background: #e11d48; color: #fff;
-    }
-    .body p { margin: 0.25rem 0 0; color: #334155; font-size: 0.9rem; }
-    .muted { color: #64748b !important; font-size: 0.8rem !important; }
-    .btn {
-      border: 1px solid #e2e8f0; background: #fff; border-radius: 999px;
-      padding: 0.45rem 0.9rem; font-weight: 800; cursor: pointer;
-    }
-    .btn.tiny { padding: 0.3rem 0.65rem; font-size: 0.75rem; }
-    .err { color: #e11d48; }
+.page{max-width:720px}
+.head{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;margin-bottom:1rem;flex-wrap:wrap}
+.chips{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.45rem}
+.chip{font-size:.72rem;font-weight:800;padding:.25rem .7rem;border-radius:999px;background:rgba(18,183,106,.12);color:#0d9f6e}
+.chip.gold{background:rgba(245,158,11,.14);color:#b45309}
+h1{margin:0;font-size:1.5rem;font-weight:800;letter-spacing:-.02em}
+.sub{margin:.3rem 0 0;color:#64748b;font-size:.9rem}
+.btn-ghost{
+  min-height:42px;padding:0 1rem;border-radius:999px;border:1px solid rgba(15,23,42,.1);
+  background:rgba(255,255,255,.85);font-weight:700;font-size:.82rem;cursor:pointer;flex-shrink:0;
+}
+.btn-ghost:disabled{opacity:.5;cursor:not-allowed}
+.filters{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:1rem}
+.fchip{
+  min-height:36px;padding:0 .9rem;border-radius:999px;border:1px solid rgba(15,23,42,.08);
+  background:rgba(255,255,255,.7);font-weight:700;font-size:.8rem;color:#64748b;cursor:pointer;
+}
+.fchip.on{background:rgba(18,183,106,.14);color:#0d9f6e;border-color:rgba(18,183,106,.3)}
+.list{display:flex;flex-direction:column;gap:.65rem}
+.card{
+  display:flex;gap:.85rem;align-items:flex-start;
+  background:rgba(255,255,255,.88);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border:1px solid rgba(255,255,255,.95);border-radius:18px;padding:1rem 1.1rem;
+  box-shadow:0 10px 32px rgba(15,23,42,.07);
+}
+.card.unread{box-shadow:0 10px 32px rgba(18,183,106,.12);border-color:rgba(18,183,106,.25)}
+.card.sos{border-color:rgba(225,29,72,.3);background:rgba(255,241,242,.9)}
+.icon{
+  width:44px;height:44px;border-radius:14px;flex-shrink:0;display:grid;place-items:center;
+  background:linear-gradient(145deg,#4ade80,#16a34a);color:#fff;font-size:1.1rem;
+  box-shadow:0 6px 14px rgba(22,163,74,.3);
+}
+.icon.sos-ico{background:linear-gradient(145deg,#fb7185,#e11d48);box-shadow:0 6px 14px rgba(225,29,72,.3)}
+.body{flex:1;min-width:0}
+.title-row{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+.title-row strong{font-size:.95rem}
+.dot{width:8px;height:8px;border-radius:50%;background:#12b76a}
+.badge{font-size:.65rem;font-weight:800;padding:.2rem .5rem;border-radius:999px;background:#e11d48;color:#fff}
+.msg{margin:.3rem 0;font-size:.88rem;color:#334155;line-height:1.4}
+.meta{margin:0;font-size:.75rem;color:#94a3b8}
+.btn-read{
+  min-height:36px;padding:0 .85rem;border-radius:999px;border:none;cursor:pointer;flex-shrink:0;
+  background:rgba(18,183,106,.12);color:#0d9f6e;font-weight:800;font-size:.78rem;
+}
+.empty{text-align:center;padding:2rem;color:#64748b}
+.eico{font-size:2rem;margin-bottom:.35rem}
+.muted{color:#64748b}
+.err{color:#be123c;background:#fff1f2;border-radius:12px;padding:.6rem .85rem;margin-bottom:.75rem}
+@media(max-width:560px){
+  .card{flex-wrap:wrap}
+  .btn-read{width:100%}
+  .btn-ghost{width:100%}
+}
   `]
 })
 export class NotificationsComponent implements OnInit {
-  private http = inject(HttpClient);
-  private api = (environment.apiUrl || '/api/v1').replace(/\/$/, '');
+  private notifications = inject(NotificationService);
 
   items = signal<any[]>([]);
   filter = signal<Filter>('all');
@@ -117,75 +187,139 @@ export class NotificationsComponent implements OnInit {
   visible = computed(() => {
     const f = this.filter();
     const all = this.items();
-    if (f === 'sos') return all.filter((n) => this.isSos(n));
+
+    if (f === 'sos') {
+      return all.filter(n => this.isSos(n));
+    }
+
     if (f === 'rides') {
-      return all.filter((n) => {
+      return all.filter(n => {
         const t = String(n.type || n.category || '').toLowerCase();
-        return t.includes('ride') || t.includes('match') || t.includes('confirm') || t.includes('rating');
+
+        return (
+          t.includes('ride') ||
+          t.includes('match') ||
+          t.includes('confirm') ||
+          t.includes('rating') ||
+          t.includes('driver') ||
+          t.includes('cancel')
+        );
       });
     }
+
     return all;
   });
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void {
+    this.load();
+  }
 
   load(): void {
     this.loading.set(true);
-    this.http.get<any>(`${this.api}/notifications`).subscribe({
-      next: (r) => {
-        const d = r?.data ?? r;
-        this.items.set(Array.isArray(d) ? d : d?.items ?? []);
+    this.err.set('');
+
+    this.notifications.getMine(100).subscribe({
+      next: r => {
+        if (r?.success === false) {
+          this.err.set(r.message || 'Could not load notifications');
+          this.items.set([]);
+        } else {
+          const data: any = r?.data ?? [];
+          this.items.set(
+            Array.isArray(data) ? data : data?.items ?? []
+          );
+        }
+
         this.loading.set(false);
       },
-      error: (e) => {
-        this.err.set(e.error?.message || 'Could not load notifications');
+      error: e => {
+        this.err.set(
+          e.error?.message || 'Could not load notifications'
+        );
         this.loading.set(false);
       }
     });
   }
 
   isSos(n: any): boolean {
-    const t = String(n.type || n.category || n.title || '').toLowerCase();
-    return t.includes('sos') || t.includes('emergency') || t.includes('safety');
+    const t = String(
+      n.type || n.category || n.title || ''
+    ).toLowerCase();
+
+    return (
+      t.includes('sos') ||
+      t.includes('emergency') ||
+      t.includes('safety')
+    );
   }
 
   icon(n: any): string {
     if (this.isSos(n)) return '🚨';
+
     const t = String(n.type || '').toLowerCase();
+
     if (t.includes('chat') || t.includes('message')) return '💬';
     if (t.includes('rating')) return '⭐';
     if (t.includes('ride') || t.includes('match')) return '🚐';
+
     return '🔔';
   }
 
   markAll(): void {
+    if (this.busy()) return;
+
     this.busy.set(true);
-    this.http.post(`${this.api}/notifications/read-all`, {}).subscribe({
-      next: () => { this.busy.set(false); this.load(); },
-      error: () => {
-        this.http.put(`${this.api}/notifications/mark-all-read`, {}).subscribe({
-          next: () => { this.busy.set(false); this.load(); },
-          error: () => this.busy.set(false)
-        });
+    this.err.set('');
+
+    this.notifications.markAllRead().subscribe({
+      next: r => {
+        this.busy.set(false);
+
+        if (r?.success === false) {
+          this.err.set(r.message || 'Could not mark notifications as read');
+          return;
+        }
+
+        this.load();
+      },
+      error: e => {
+        this.busy.set(false);
+        this.err.set(
+          e.error?.message || 'Could not mark notifications as read'
+        );
       }
     });
   }
 
   markOne(n: any): void {
     if (!n.id) return;
-    this.http.post(`${this.api}/notifications/${n.id}/read`, {}).subscribe({
-      next: () => this.load(),
-      error: () => {
-        this.http.put(`${this.api}/notifications/${n.id}/read`, {}).subscribe({
-          next: () => this.load(),
-          error: () => {}
-        });
+
+    this.err.set('');
+
+    this.notifications.markRead(n.id).subscribe({
+      next: r => {
+        if (r?.success === false) {
+          this.err.set(r.message || 'Could not mark notification as read');
+          return;
+        }
+
+        this.load();
+      },
+      error: e => {
+        this.err.set(
+          e.error?.message || 'Could not mark notification as read'
+        );
       }
     });
   }
 
   formatDate(d?: string): string {
     if (!d) return '';
-    try { return new Date(d).toLocaleString(); } catch { return d; }
+
+    try {
+      return new Date(d).toLocaleString();
+    } catch {
+      return d;
+    }
   }
 }

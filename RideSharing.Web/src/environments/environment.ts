@@ -1,4 +1,3 @@
-
 export const environment = {
   production: false,
 
@@ -9,8 +8,8 @@ export const environment = {
   // Backend hub: /hubs/ride
   signalRUrl: '/hubs',
 
-  googleMapsApiKey: '',
+  googleMapsApiKey: 'AIzaSyC8erWeMNLxxTIitHytWTcO9O2xsuxm5IA',
+  preferGoogleMaps: true,
 
   isMobileShell: true
 };
-

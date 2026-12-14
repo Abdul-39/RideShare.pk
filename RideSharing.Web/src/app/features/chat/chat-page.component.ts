@@ -3,17 +3,18 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute} from '@angular/router';
+import { ActivatedRoute } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { Subscription } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/services/auth.service';
 import { SignalRService } from '../../core/services/signalr.service';
 
+/** Working chat logic (user) + light glass styling only */
 @Component({
   selector: 'app-chat-page',
   standalone: true,
-  imports: [CommonModule, FormsModule,],
+  imports: [CommonModule, FormsModule],
   template: `
     <div class="rs-page">
       <header class="head">
@@ -25,7 +26,7 @@ import { SignalRService } from '../../core/services/signalr.service';
       </header>
 
       <div class="layout">
-        <aside class="card list">
+        <aside class="card list glass-card">
           <h2>Your rides</h2>
           @if (ridesLoading()) { <p class="muted">Loading…</p> }
           @for (r of rides(); track r.id) {
@@ -39,7 +40,7 @@ import { SignalRService } from '../../core/services/signalr.service';
           }
         </aside>
 
-        <section class="card chat">
+        <section class="card chat glass-card">
           @if (!selectedRideId) {
             <p class="muted center">Select a ride to chat</p>
           } @else {
@@ -73,6 +74,13 @@ import { SignalRService } from '../../core/services/signalr.service';
     .sub { color: #64748b; font-size: 0.9rem; margin: 0.25rem 0 0; }
     .layout { display: grid; grid-template-columns: 240px 1fr; gap: 1rem; }
     @media (max-width: 720px) { .layout { grid-template-columns: 1fr; } }
+    .glass-card {
+      background: rgba(255,255,255,.82) !important;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255,255,255,.85) !important;
+      box-shadow: 0 10px 32px rgba(15,23,42,.06);
+    }
     .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 0.85rem; }
     .list h2 { margin: 0 0 0.5rem; font-size: 0.95rem; }
     .ride {
@@ -90,7 +98,7 @@ import { SignalRService } from '../../core/services/signalr.service';
     .composer { display: flex; gap: 0.5rem; margin-top: 0.65rem; }
     .inp { flex: 1; min-height: 44px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 0.5rem 0.75rem; }
     .btn { min-height: 44px; padding: 0 1rem; border: none; border-radius: 12px; font-weight: 800; cursor: pointer; }
-    .btn.primary { background: #0d9f6e; color: #fff; }
+    .btn.primary { background: linear-gradient(180deg, #34d399, #12b76a); color: #fff; box-shadow: 0 6px 14px rgba(18,183,106,.3); }
     .muted { color: #64748b; font-size: 0.85rem; }
     .center { text-align: center; }
     .err { color: #e11d48; font-size: 0.85rem; }

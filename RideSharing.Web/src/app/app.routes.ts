@@ -63,63 +63,41 @@ export const routes: Routes = [
           import('./features/vehicle/vehicle-form.component').then(m => m.VehicleFormComponent),
         title: 'Edit Vehicle'
       },
+      // Routes & Find Ride consolidated into Dashboard
+      { path: 'routes', redirectTo: 'dashboard', pathMatch: 'full' },
+      { path: 'routes/add', redirectTo: 'dashboard', pathMatch: 'full' },
+      { path: 'routes/edit/:id', redirectTo: 'dashboard', pathMatch: 'full' },
       {
-        path: 'routes',
+        path: 'rides',
         loadComponent: () =>
-          import('./features/routes/route-list.component').then(m => m.RouteListComponent),
-        title: 'My Routes'
+          import('./features/rides/ride-list.component').then(m => m.RideListComponent),
+        title: 'Ride Requests'
+      },
+      { path: 'rides/find', redirectTo: 'dashboard', pathMatch: 'full' },
+      {
+        path: 'rides/lifecycle',
+        loadComponent: () =>
+          import('./features/rides/ride-lifecycle-list.component').then(m => m.RideLifecycleListComponent),
+        title: 'My Rides'
       },
       {
-        path: 'routes/add',
+        path: 'rides/lifecycle/:id',
         loadComponent: () =>
-          import('./features/routes/route-form.component').then(m => m.RouteFormComponent),
-        title: 'Add Route'
+          import('./features/rides/ride-lifecycle-list.component').then(m => m.RideLifecycleListComponent),
+        title: 'Live Ride Tracking'
       },
       {
-        path: 'routes/edit/:id',
+        path: 'rides/:id',
         loadComponent: () =>
-          import('./features/routes/route-form.component').then(m => m.RouteFormComponent),
-        title: 'Edit Route'
+          import('./features/rides/ride-detail.component').then(m => m.RideDetailComponent),
+        title: 'Ride Details'
       },
-     {
-  path: 'rides',
-  loadComponent: () =>
-    import('./features/rides/ride-list.component')
-      .then(m => m.RideListComponent),
-  title: 'Ride Requests'
-},
-
-{
-  path: 'rides/find',
-  loadComponent: () =>
-    import('./features/rides/find-ride.component')
-      .then(m => m.FindRideComponent),
-  title: 'Find Ride'
-},
-
-{
-  path: 'rides/lifecycle',
-  loadComponent: () =>
-    import('./features/rides/ride-lifecycle-list.component')
-      .then(m => m.RideLifecycleListComponent),
-  title: 'My Rides'
-},
-
-{
-  path: 'rides/lifecycle/:id',
-  loadComponent: () =>
-    import('./features/rides/ride-detail.component')
-      .then(m => m.RideDetailComponent),
-  title: 'Ride Details'
-},
-
-{
-  path: 'rides/:id/matches',
-  loadComponent: () =>
-    import('./features/rides/match-results.component')
-      .then(m => m.MatchResultsComponent),
-  title: 'Match Results'
-},
+      {
+        path: 'rides/:id/matches',
+        loadComponent: () =>
+          import('./features/rides/match-results.component').then(m => m.MatchResultsComponent),
+        title: 'Match Results'
+      },
       {
         path: 'notifications',
         loadComponent: () =>
@@ -128,9 +106,8 @@ export const routes: Routes = [
       },
       {
         path: 'gps',
-        loadComponent: () =>
-          import('./features/gps/gps-page.component').then(m => m.GpsPageComponent),
-        title: 'Maps & GPS'
+        redirectTo: 'dashboard',
+        pathMatch: 'full'
       },
       {
         path: 'chat',
@@ -197,10 +174,10 @@ export const routes: Routes = [
       }
     ]
   },
-  // Legacy redirects so old bookmarks still work
+  // Legacy redirects
   { path: 'dashboard', redirectTo: 'app/dashboard' },
   { path: 'profile', redirectTo: 'app/profile' },
-  { path: 'routes', redirectTo: 'app/routes' },
+  { path: 'routes', redirectTo: 'app/dashboard' },
   { path: 'rides', redirectTo: 'app/rides' },
   { path: 'vehicles', redirectTo: 'app/vehicles' },
   { path: '**', redirectTo: '' }

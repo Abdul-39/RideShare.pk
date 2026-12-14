@@ -26,11 +26,16 @@ public class CorridorRideMatchingService : IRideMatchingService
   // MODE 2 — NEARBY / RANDOM ROUTE SETTINGS
   // =============================================================
 
-  // Driver source -> passenger pickup maximum distance
+  // Mode 2 fallback: saved driver route source → passenger pickup
   private const double NearbySourceDistanceKm = 12.0;
 
-  // Driver destination -> passenger drop-off maximum distance
-  private const double NearbyDestinationDistanceKm = 12.0;
+  // Mode 2 primary (realtime): driver LIVE GPS → passenger source
+  private const double LiveGpsMatchRadiusKm = 6.0;
+
+  // How fresh driver GPS must be (minutes)
+  private const int LiveGpsMaxAgeMinutes = 15;
+
+  private const double NearbyDestinationDistanceKm = 500.0;
 
   public CorridorRideMatchingService(
       RideSharingDbContext db,
@@ -148,6 +153,23 @@ public class CorridorRideMatchingService : IRideMatchingService
             ? request.TimeToleranceMinutes
             : _opt.TimeToleranceMinutes;
 
+    // =========================================================
+    // MODE SELECTION (product rule)
+    // =========================================================
+    // BOTH entry points (Routes/Find Ride AND Maps) support dual matching:
+    //   Mode 1 CORRIDOR — route geometry (+ schedule day when schedules exist)
+    //   Mode 2 LIVE GPS — driver UserLocation near passenger pickup
+    // timeTolerance >= 120 (map): schedule optional for corridor
+    // timeTolerance < 120 (daily): corridor prefers scheduleOk; live GPS still allowed
+    // Gender / women-only + seats always enforced
+    // =========================================================
+    var isMode2RealtimeOnly = tolerance >= 120;
+
+    _log.LogInformation(
+        "MATCHING MODE: {Mode} (tolerance={Tolerance} min)",
+        "GPS_ON_DRIVERS_ONLY + CORRIDOR_OR_LIVE_GPS",
+        tolerance);
+
     _log.LogInformation(
         "MATCHING: Request={RequestId}, User={UserId}, " +
         "Pickup={PickupLat},{PickupLon}, " +
@@ -210,8 +232,96 @@ public class CorridorRideMatchingService : IRideMatchingService
             driverIds.Contains(p.UserId))
         .ToListAsync(ct);
 
+    // Live GPS — only drivers who currently shared location are matchable.
+    // Random/map rides and daily rides: unavailable drivers (GPS off) are skipped entirely
+    // so we do not score their other saved routes.
+    var liveLocations = await _db.UserLocations
+        .AsNoTracking()
+        .Where(l =>
+            driverIds.Contains(l.UserId) &&
+            l.IsCurrent)
+        .ToListAsync(ct);
+
+    var liveByDriver = liveLocations
+        .GroupBy(l => l.UserId)
+        .ToDictionary(
+            g => g.Key,
+            g => g.OrderByDescending(x => x.RecordedAt).First());
+
+    var liveGpsMaxAgeMinutes =
+        _opt.LiveGpsMaxAgeMinutes > 0 ? _opt.LiveGpsMaxAgeMinutes : LiveGpsMaxAgeMinutes;
+    var gpsCutoff = DateTime.UtcNow.AddMinutes(-liveGpsMaxAgeMinutes);
+    var liveDriverIds = liveByDriver
+        .Where(kv => kv.Value.RecordedAt >= gpsCutoff)
+        .Select(kv => kv.Key)
+        .ToHashSet();
+
+    var routesBeforeGpsFilter = candidates.Count;
+    candidates = candidates
+        .Where(c => liveDriverIds.Contains(c.UserId))
+        .ToList();
+
+    _log.LogInformation(
+        "MATCHING GPS FILTER: liveDrivers={LiveDrivers}, routesBefore={Before}, routesAfter={After} " +
+        "(only drivers with GPS on / Share to server within {MaxAge} min)",
+        liveDriverIds.Count,
+        routesBeforeGpsFilter,
+        candidates.Count,
+        liveGpsMaxAgeMinutes);
+
+    if (candidates.Count == 0)
+    {
+      _log.LogInformation(
+          "MATCHING COMPLETED: Request={RequestId}, DriverCandidates=0, FinalMatchesSaved=0 " +
+          "(no driver has live GPS on)",
+          request.Id);
+      return Array.Empty<CorridorMatchDto>();
+    }
+
+    // Refresh driver id list after GPS filter (vehicles/profiles already loaded for broader set — OK)
+    driverIds = candidates
+            .Select(c => c.UserId)
+            .Distinct()
+            .ToList();
+
+    // =========================================================
+    // SHARING PHASE S2 — active locked trips by driver
+    // =========================================================
+    var shareDestKm = _opt.ShareDestRadiusKm > 0 ? _opt.ShareDestRadiusKm : 1.0;
+    var sharePickupKm = _opt.SharePickupCorridorKm > 0 ? _opt.SharePickupCorridorKm : 3.0;
+
+    var lockStatuses = new[]
+    {
+      RideStatus.Confirmed,
+      RideStatus.DriverArriving,
+      RideStatus.DriverArrived,
+      RideStatus.InProgress
+    };
+
+    var lockedTrips = await _db.Rides
+        .AsNoTracking()
+        .Include(r => r.Participants)
+        .Where(r => r.IsRouteLocked && lockStatuses.Contains(r.Status))
+        .ToListAsync(ct);
+
+    var lockedByDriver = new Dictionary<Guid, Ride>();
+    foreach (var trip in lockedTrips)
+    {
+      var driverPart = trip.Participants
+          .FirstOrDefault(p => !p.IsDeleted && p.Role == ParticipantRole.Driver);
+      if (driverPart == null) continue;
+      lockedByDriver[driverPart.UserId] = trip;
+    }
+
+    _log.LogInformation(
+        "SHARE LOCK MAP: lockedDrivers={Count}, shareDestKm={Dest}, sharePickupKm={Pick}",
+        lockedByDriver.Count,
+        shareDestKm,
+        sharePickupKm);
+
     // =========================================================
     // EXISTING MATCHES FOR THIS REQUEST
+
     // =========================================================
 
     var existingMatches = await _db.RideMatches
@@ -222,9 +332,9 @@ public class CorridorRideMatchingService : IRideMatchingService
         .ToListAsync(ct);
 
     // =========================================================
-    // EXISTING ACCEPTED MATCHES
-    //
-    // Used for route-specific seat reservation.
+    // EXISTING MATCHES (for seat reservation + already-matched)
+    // Seats only held by Accepted matches whose ride is still
+    // active (not Completed/Cancelled), or Accepted with no ride yet.
     // =========================================================
 
     var acceptedMatches = await _db.RideMatches
@@ -233,6 +343,112 @@ public class CorridorRideMatchingService : IRideMatchingService
             driverIds.Contains(m.MatchedUserId) &&
             !m.IsDeleted)
         .ToListAsync(ct);
+
+    var matchRequestIds = acceptedMatches
+        .Select(m => (Guid?)m.RideRequestId)
+        .Where(id => id.HasValue && id.Value != Guid.Empty)
+        .Select(id => id!.Value)
+        .Distinct()
+        .ToList();
+
+    var seatsNeededByRequest = (await _db.RideRequests
+        .AsNoTracking()
+        .Where(r => matchRequestIds.Contains(r.Id) && !r.IsDeleted)
+        .Select(r => new { r.Id, r.SeatsNeeded })
+        .ToListAsync(ct))
+        .ToDictionary(r => r.Id, r => r.SeatsNeeded);
+
+    // Terminal rides free seats. Active/progress keep seats reserved.
+    var terminalRideStatusNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+      "Completed", "Cancelled", "Canceled"
+    };
+
+    // Ride.RideRequestId link (if schema differs, dictionary stays empty → Accepted still reserves)
+    Dictionary<Guid, string> rideStatusByRequest = new();
+    if (matchRequestIds.Count > 0)
+    {
+      try
+      {
+        // Filter in memory — avoids Guid? / Guid Contains translation errors
+        var idSet = matchRequestIds.ToHashSet();
+        var allRides = await _db.Rides.AsNoTracking().ToListAsync(ct);
+        foreach (var ride in allRides)
+        {
+          Guid reqId;
+          try
+          {
+            var prop = ride.GetType().GetProperty("RideRequestId");
+            var val = prop?.GetValue(ride);
+            if (val is Guid g) reqId = g;
+            else if (val != null) reqId = (Guid)val;
+            else continue;
+          }
+          catch
+          {
+            continue;
+          }
+
+          if (reqId == Guid.Empty || !idSet.Contains(reqId))
+            continue;
+
+          if (!rideStatusByRequest.ContainsKey(reqId))
+            rideStatusByRequest[reqId] = ride.Status.ToString();
+        }
+      }
+      catch (Exception ex)
+      {
+        _log.LogWarning(ex, "SEAT: could not load Rides for reservation; using Accepted-only fallback");
+      }
+    }
+
+    // Per MatchedRouteId → reserved seat count (SUM SeatsNeeded, not just match count)
+    var reservedSeatsByRoute = new Dictionary<Guid, int>();
+    foreach (var m in acceptedMatches)
+    {
+      var statusName = m.Status.ToString();
+      if (statusName.Equals("Rejected", StringComparison.OrdinalIgnoreCase) ||
+          statusName.Equals("Expired", StringComparison.OrdinalIgnoreCase) ||
+          statusName.Equals("Pending", StringComparison.OrdinalIgnoreCase))
+      {
+        continue;
+      }
+
+      if (!statusName.Equals("Accepted", StringComparison.OrdinalIgnoreCase))
+        continue;
+
+      // RideRequestId: Guid or Guid?
+      Guid? requestNullable = m.RideRequestId;
+      if (!requestNullable.HasValue || requestNullable.Value == Guid.Empty)
+        continue;
+      var requestKey = requestNullable.Value;
+
+      if (rideStatusByRequest.TryGetValue(requestKey, out var rs) &&
+          terminalRideStatusNames.Contains(rs))
+      {
+        continue;
+      }
+
+      // MatchedRouteId: Guid or Guid?
+      Guid? matchedRouteNullable = m.MatchedRouteId;
+      if (!matchedRouteNullable.HasValue || matchedRouteNullable.Value == Guid.Empty)
+        continue;
+      var routeId = matchedRouteNullable.Value;
+
+      var need = seatsNeededByRequest.TryGetValue(requestKey, out var sn)
+          ? Math.Max(1, sn)
+          : 1;
+
+      if (reservedSeatsByRoute.TryGetValue(routeId, out var already))
+        reservedSeatsByRoute[routeId] = already + need;
+      else
+        reservedSeatsByRoute[routeId] = need;
+    }
+
+    _log.LogInformation(
+        "SEAT RESERVATION MAP: routesWithReservation={Count}, totalReserved={Total}",
+        reservedSeatsByRoute.Count,
+        reservedSeatsByRoute.Values.Sum());
 
     // =========================================================
     // ALREADY MATCHED DRIVERS
@@ -319,28 +535,32 @@ public class CorridorRideMatchingService : IRideMatchingService
                     !s.IsDeleted)
                 .ToList();
 
+        // Soft schedule flag:
+        // - Mode 1 corridor still prefers matching day/time schedule
+        // - Mode 2 live-GPS fallback can proceed even if day does not match
+        var scheduleOk = true;
         if (activeSchedules.Count > 0)
         {
-          var scheduleMatches =
-              activeSchedules.Any(
-                  s => MatchesSchedule(
-                      s,
-                      request.TravelDate,
-                      travelDay));
+          scheduleOk = activeSchedules.Any(
+              s => MatchesSchedule(s, request.TravelDate, travelDay));
 
-          if (!scheduleMatches)
+          if (!scheduleOk)
           {
             _log.LogInformation(
-                "MATCH REJECTED: Driver={DriverId}, " +
-                "Route={RouteId}, schedule does not match " +
-                "TravelDate={TravelDate}, Day={Day}",
+                "SCHEDULE MISMATCH (corridor needs day; live-GPS may still match): " +
+                "Driver={DriverId}, Route={RouteId}, TravelDate={TravelDate}, Day={Day}",
                 driverRoute.UserId,
                 driverRoute.Id,
                 request.TravelDate,
                 travelDay);
-
-            continue;
           }
+        }
+        else if (isMode2RealtimeOnly)
+        {
+          _log.LogInformation(
+              "SCHEDULE SKIPPED (map/realtime request): Driver={DriverId}, Route={RouteId}",
+              driverRoute.UserId,
+              driverRoute.Id);
         }
 
         // =================================================
@@ -451,19 +671,23 @@ public class CorridorRideMatchingService : IRideMatchingService
                 .FirstOrDefault();
 
         // =================================================
-        // ROUTE-SPECIFIC SEAT CALCULATION
+        // ROUTE-SPECIFIC SEAT CALCULATION (active rides only)
+        // Capacity = route seats (capped by vehicle if present)
+        // Reserved  = SUM(SeatsNeeded) for Accepted matches on
+        //             this route whose ride is still in progress
+        //             (or accepted, ride not created yet)
+        // Completed / Cancelled / Rejected / Expired → free
         // =================================================
 
-        var routeCapacity =
-            driverRoute.AvailableSeats;
+        var routeCapacity = driverRoute.AvailableSeats;
+        if (vehicle != null && vehicle.SeatingCapacity > 0)
+        {
+          routeCapacity = Math.Min(routeCapacity, vehicle.SeatingCapacity);
+        }
 
-        var reservedOnRoute =
-            acceptedMatches.Count(m =>
-                m.MatchedRouteId == driverRoute.Id &&
-                string.Equals(
-                    m.Status.ToString(),
-                    "Accepted",
-                    StringComparison.OrdinalIgnoreCase));
+        var reservedOnRoute = 0;
+        if (reservedSeatsByRoute.TryGetValue(driverRoute.Id, out var reservedTmp))
+          reservedOnRoute = reservedTmp;
 
         var available =
             Math.Max(
@@ -506,8 +730,107 @@ public class CorridorRideMatchingService : IRideMatchingService
           continue;
         }
 
+        // S4 — These flags are set only when this passenger passes
+        // the active locked-trip sharing eligibility checks.
+        Guid? lockedActiveRideId = null;
+        var isSharedTripOffer = false;
+
+        // =================================================
+        // SHARING PHASE S2 — locked route join rules
+        // If driver has an active locked trip, only allow
+        // passengers whose dest is near locked dest AND
+        // pickup is near the locked route corridor.
+        // =================================================
+        if (lockedByDriver.TryGetValue(driverRoute.UserId, out var lockedTrip))
+        {
+          if (_opt.RequireSharingEnabledForJoin &&
+              profile != null &&
+              !profile.IsSharingEnabled)
+          {
+            _log.LogInformation(
+                "MATCH REJECTED (share): Driver={DriverId} sharing disabled while locked.",
+                driverRoute.UserId);
+            continue;
+          }
+
+          if (!lockedTrip.LockedDestLatitude.HasValue ||
+              !lockedTrip.LockedDestLongitude.HasValue)
+          {
+            _log.LogInformation(
+                "MATCH REJECTED (share): Driver={DriverId} lock missing dest coords.",
+                driverRoute.UserId);
+            continue;
+          }
+
+          var destToLocked = GeoMath.HaversineKm(
+              dropoff.Latitude,
+              dropoff.Longitude,
+              (double)lockedTrip.LockedDestLatitude.Value,
+              (double)lockedTrip.LockedDestLongitude.Value);
+
+          if (destToLocked > shareDestKm)
+          {
+            _log.LogInformation(
+                "MATCH REJECTED (share): Driver={DriverId}, passenger dest {DestKm:F2} km " +
+                "from locked dest (max {Max} km).",
+                driverRoute.UserId,
+                destToLocked,
+                shareDestKm);
+            continue;
+          }
+
+          var lockRouteId = lockedTrip.LockedRouteId ?? lockedTrip.RouteId;
+          var lockRoute = candidates.FirstOrDefault(c => c.Id == lockRouteId)
+              ?? await _db.Routes.AsNoTracking()
+                    .FirstOrDefaultAsync(r => r.Id == lockRouteId, ct);
+
+          double pickupToLockPath = double.MaxValue;
+          if (lockRoute != null)
+          {
+            var lockPath = RoutePolylineCodec.Deserialize(lockRoute.RoutePolylineJson);
+            if (lockPath != null && lockPath.Count >= 2)
+            {
+              pickupToLockPath = GeoMath.DistancePointToPolylineKm(pickup, lockPath);
+            }
+            else
+            {
+              pickupToLockPath = Math.Min(
+                  GeoMath.HaversineKm(
+                      pickup.Latitude, pickup.Longitude,
+                      (double)lockRoute.SourceLatitude, (double)lockRoute.SourceLongitude),
+                  GeoMath.HaversineKm(
+                      pickup.Latitude, pickup.Longitude,
+                      (double)lockedTrip.LockedDestLatitude.Value,
+                      (double)lockedTrip.LockedDestLongitude.Value));
+            }
+          }
+
+          if (pickupToLockPath > sharePickupKm)
+          {
+            _log.LogInformation(
+                "MATCH REJECTED (share): Driver={DriverId}, pickup {PickKm:F2} km " +
+                "from locked corridor (max {Max} km).",
+                driverRoute.UserId,
+                pickupToLockPath,
+                sharePickupKm);
+            continue;
+          }
+
+          _log.LogInformation(
+              "SHARE JOIN OK: Driver={DriverId}, DestToLocked={DestKm:F2} km, " +
+              "PickupToPath={PickKm:F2} km",
+              driverRoute.UserId,
+              destToLocked,
+              pickupToLockPath);
+
+          // S4 — Carry the eligible active locked ride into the final match DTO.
+          lockedActiveRideId = lockedTrip.Id;
+          isSharedTripOffer = true;
+        }
+
         // =================================================
         // TIME MATCHING
+
         // =================================================
 
         var timeDiff =
@@ -527,17 +850,25 @@ public class CorridorRideMatchingService : IRideMatchingService
               24 * 60 - timeDiff;
         }
 
-        if (timeDiff > tolerance)
+        // Soft time flag for Mode 1 corridor; Mode 2 live-GPS ignores clock
+        var timeOk = true;
+        if (tolerance < 120 && timeDiff > tolerance)
         {
+          timeOk = false;
           _log.LogInformation(
-              "MATCH REJECTED: Driver={DriverId}, " +
-              "time difference={TimeDifference} min, " +
-              "tolerance={Tolerance} min",
+              "TIME MISMATCH (corridor needs time; live-GPS may still match): " +
+              "Driver={DriverId}, timeDiff={TimeDifference} min, tolerance={Tolerance} min",
               driverRoute.UserId,
               timeDiff,
               tolerance);
-
-          continue;
+        }
+        else if (tolerance >= 120)
+        {
+          _log.LogInformation(
+              "TIME CHECK SKIPPED (map/realtime tolerance): Driver={DriverId}, " +
+              "timeDiff={TimeDifference} min",
+              driverRoute.UserId,
+              timeDiff);
         }
 
         // =================================================
@@ -607,26 +938,93 @@ public class CorridorRideMatchingService : IRideMatchingService
                 dropoff.Longitude);
 
         // =================================================
-        // MODE 2 — NEARBY / RANDOM
+        // MODE 2 — LIVE GPS + DRIVING TIME (Phase S1)
+        // Idle nearby: driver live GPS → passenger pickup within
+        // IdleMaxDriveMinutes (OSRM). Coarse Haversine pre-filter
+        // then OSRM; if OSRM fails, fall back to LiveGpsMatchRadiusKm.
         // =================================================
 
-        var nearbyRouteMatch =
-            sourceToPickupDistance <=
-                NearbySourceDistanceKm
-            &&
-            destinationToDropoffDistance <=
-                NearbyDestinationDistanceKm;
+        double? liveGpsDist = null;
+        double? driveMinutes = null;
+        var liveFresh = false;
+        var liveGpsMaxAge =
+            _opt.LiveGpsMaxAgeMinutes > 0
+                ? _opt.LiveGpsMaxAgeMinutes
+                : LiveGpsMaxAgeMinutes;
+        var liveGpsRadiusKm =
+            _opt.LiveGpsMatchRadiusKm > 0
+                ? _opt.LiveGpsMatchRadiusKm
+                : LiveGpsMatchRadiusKm;
+        var idleMaxMin =
+            _opt.IdleMaxDriveMinutes > 0
+                ? _opt.IdleMaxDriveMinutes
+                : 10;
+        var idleMinMin = _opt.IdleMinDriveMinutes;
+        var coarseKm =
+            _opt.IdleCoarseMaxKm > 0
+                ? _opt.IdleCoarseMaxKm
+                : 15.0;
+
+        if (liveByDriver.TryGetValue(driverRoute.UserId, out var liveLoc))
+        {
+          var ageMin = (DateTime.UtcNow - liveLoc.RecordedAt).TotalMinutes;
+          if (ageMin <= liveGpsMaxAge)
+          {
+            liveFresh = true;
+            liveGpsDist = GeoMath.HaversineKm(
+                (double)liveLoc.Latitude,
+                (double)liveLoc.Longitude,
+                pickup.Latitude,
+                pickup.Longitude);
+          }
+        }
+
+        var liveGpsMatch = false;
+        if (liveFresh && liveGpsDist.HasValue && liveGpsDist.Value <= coarseKm)
+        {
+          try
+          {
+            var live = liveByDriver[driverRoute.UserId];
+            var liveGeometry = await _routing.GetRouteAsync(
+                (double)live.Latitude,
+                (double)live.Longitude,
+                pickup.Latitude,
+                pickup.Longitude,
+                ct);
+
+            driveMinutes = liveGeometry.DurationMinutes;
+            liveGpsMatch =
+                driveMinutes.Value >= idleMinMin &&
+                driveMinutes.Value <= idleMaxMin;
+          }
+          catch (Exception ex)
+          {
+            _log.LogWarning(
+                ex,
+                "MODE 2 OSRM drive-time failed; fallback Haversine radius {Radius} km. Driver={DriverId}",
+                liveGpsRadiusKm,
+                driverRoute.UserId);
+            liveGpsMatch = liveGpsDist.Value <= liveGpsRadiusKm;
+          }
+        }
+
+        // Mode 2: ONLY live GPS + drive-time (or Haversine fallback).
+        var nearbyRouteMatch = liveGpsMatch;
 
         _log.LogInformation(
             "MODE 2 CHECK: Driver={DriverId}, " +
+            "LiveGps={LiveGps}, LiveDist={LiveDist}, " +
+            "DriveMin={DriveMin}, MaxDriveMin={MaxDriveMin}, CoarseKm={Coarse}, " +
             "SourceToPickup={SourceDistance:F2} km / {MaxSource:F2} km, " +
-            "DestinationToDropoff={DestinationDistance:F2} km / {MaxDestination:F2} km, " +
             "NearbyMatch={NearbyMatch}",
             driverRoute.UserId,
+            liveFresh ? "yes" : "no",
+            liveGpsDist.HasValue ? $"{liveGpsDist.Value:F2} km" : "n/a",
+            driveMinutes.HasValue ? $"{driveMinutes.Value:F1}" : "n/a",
+            idleMaxMin,
+            coarseKm,
             sourceToPickupDistance,
             NearbySourceDistanceKm,
-            destinationToDropoffDistance,
-            NearbyDestinationDistanceKm,
             nearbyRouteMatch);
 
         // =================================================
@@ -884,26 +1282,33 @@ public class CorridorRideMatchingService : IRideMatchingService
         // Nearby is used only when corridor does not match.
         // =================================================
 
-        var isNearbyMatch =
-            !corridorRouteMatch &&
-            nearbyRouteMatch;
+        string matchingMode;
 
-        if (!corridorRouteMatch &&
-            !isNearbyMatch)
+        // =====================================================
+        // UNIFIED: Mode 1 + Mode 2 for BOTH daily Routes and Map
+        // =====================================================
+        if (corridorRouteMatch && (isMode2RealtimeOnly || (scheduleOk && timeOk)))
+        {
+          matchingMode = "CORRIDOR";
+        }
+        else if (nearbyRouteMatch)
+        {
+          matchingMode = "NEARBY/LIVE_GPS";
+        }
+        else
         {
           _log.LogInformation(
-              "MATCH REJECTED: Driver={DriverId}, Route={RouteId}. " +
-              "Neither corridor route nor nearby/random route criteria satisfied.",
+              "MATCH REJECTED (dual-mode): Driver={DriverId}, Route={RouteId}. " +
+              "Corridor={Corridor}, ScheduleOk={ScheduleOk}, LiveGps={Live}, " +
+              "SourceToPickup={Km:F2} km",
               driverRoute.UserId,
-              driverRoute.Id);
-
+              driverRoute.Id,
+              corridorRouteMatch,
+              scheduleOk,
+              liveGpsMatch,
+              sourceToPickupDistance);
           continue;
         }
-
-        var matchingMode =
-            corridorRouteMatch
-                ? "CORRIDOR"
-                : "NEARBY/RANDOM";
 
         _log.LogInformation(
             "MATCH ACCEPTED BY {MatchingMode}: " +
@@ -965,18 +1370,13 @@ public class CorridorRideMatchingService : IRideMatchingService
         }
         else
         {
-          reasons.Add(
-              $"MODE 2 - NEARBY/RANDOM MATCH");
-
-          reasons.Add(
-              $"Driver source → passenger pickup ({sourceToPickupDistance:F1} km)");
-
-          reasons.Add(
-              $"Driver destination → passenger drop-off ({destinationToDropoffDistance:F1} km)");
-
-          reasons.Add(
-              $"Both endpoints within " +
-              $"{NearbySourceDistanceKm:F0} km nearby-route limit");
+          reasons.Add("MODE 2 - REALTIME / NEARBY (drive-time)");
+          if (liveGpsMatch && driveMinutes.HasValue)
+            reasons.Add($"Driver live GPS → your pickup ~{driveMinutes.Value:F0} min drive (max {idleMaxMin} min), {liveGpsDist:F1} km");
+          else if (liveGpsMatch)
+            reasons.Add($"Driver live GPS → your pickup ({liveGpsDist:F1} km, radius fallback)");
+          else
+            reasons.Add("Live GPS / drive-time window not satisfied");
         }
 
         reasons.Add(
@@ -1081,6 +1481,7 @@ public class CorridorRideMatchingService : IRideMatchingService
           // MODE 2 SCORE
           // =================================================
 
+          // Mode 2 score: pickup proximity is primary; dest only soft bonus
           var sourceScore =
               1.0 -
               Math.Clamp(
@@ -1089,11 +1490,11 @@ public class CorridorRideMatchingService : IRideMatchingService
                   0,
                   1);
 
+          // Soft dest score — no hard fail; closer dest ranks higher
           var destinationScore =
               1.0 -
               Math.Clamp(
-                  destinationToDropoffDistance /
-                  NearbyDestinationDistanceKm,
+                  destinationToDropoffDistance / 30.0, // soft scale ~30 km
                   0,
                   1);
 
@@ -1121,8 +1522,8 @@ public class CorridorRideMatchingService : IRideMatchingService
                   : 0.0;
 
           score =
-              0.30 * sourceScore +
-              0.30 * destinationScore +
+              0.45 * sourceScore +
+              0.15 * destinationScore +
               0.20 * timeScore +
               0.10 * capacityScore +
               0.05 * verificationScore +
@@ -1161,6 +1562,12 @@ public class CorridorRideMatchingService : IRideMatchingService
 
               IsCorridorMatch =
                     corridorRouteMatch,
+
+              LockedActiveRideId =
+                    lockedActiveRideId,
+
+              IsSharedTripOffer =
+                    isSharedTripOffer,
 
               Score =
                     score,
@@ -1313,34 +1720,19 @@ public class CorridorRideMatchingService : IRideMatchingService
       var match =
           new RideMatch
           {
-            Id =
-                  Guid.NewGuid(),
-
-            RideRequestId =
-                  request.Id,
-
-            MatchedUserId =
-                  driverRoute.UserId,
-
-            MatchScore =
-                  (decimal)Math.Round(
-                      candidate.Score,
-                      2),
-
-            CreatedAt =
-                  DateTime.UtcNow,
-
-            MatchedRouteId =
-                  driverRoute.Id,
-
-            VehicleId =
-                  candidate.Vehicle?.Id,
-
-            ScoreBreakdown =
-                  string.Join(
-                      " | ",
-                      candidate.Reasons)
+            Id = Guid.NewGuid(),
+            RideRequestId = request.Id,
+            MatchedUserId = driverRoute.UserId,
+            MatchScore = (decimal)Math.Round(candidate.Score, 2),
+            CreatedAt = DateTime.UtcNow,
+            ScoreBreakdown = string.Join(" | ", candidate.Reasons)
           };
+
+      // Assign route/vehicle in a Guid?/Guid-safe way
+      // Prefer direct assign (Guid → Guid or Guid → Guid?)
+      match.MatchedRouteId = driverRoute.Id;
+      if (candidate.Vehicle != null)
+        match.VehicleId = candidate.Vehicle.Id;
 
       SetMatchPending(match);
 
@@ -1416,7 +1808,13 @@ public class CorridorRideMatchingService : IRideMatchingService
                       : null,
 
             Status =
-                  "Pending"
+                  "Pending",
+
+            LockedActiveRideId =
+                  candidate.LockedActiveRideId,
+
+            IsSharedTripOffer =
+                  candidate.IsSharedTripOffer
           });
 
       _log.LogInformation(
@@ -1679,6 +2077,11 @@ public class CorridorRideMatchingService : IRideMatchingService
     public string MatchingMode { get; set; } = string.Empty;
 
     public bool IsCorridorMatch { get; set; }
+
+    // S4 — Active locked-route shared ride offer metadata.
+    public Guid? LockedActiveRideId { get; set; }
+
+    public bool IsSharedTripOffer { get; set; }
 
     public double Score { get; set; }
 

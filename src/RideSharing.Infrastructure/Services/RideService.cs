@@ -16,6 +16,14 @@ public class RideService : IRideService
   private readonly IRideRealtimeNotifier _realtime;
   private readonly INotificationService _notifications;
 
+  private static readonly RideStatus[] LockActiveStatuses =
+  {
+    RideStatus.Confirmed,
+    RideStatus.DriverArriving,
+    RideStatus.DriverArrived,
+    RideStatus.InProgress
+  };
+
   public RideService(RideSharingDbContext db, IRideRealtimeNotifier realtime, INotificationService notifications)
   {
     _db = db;
@@ -65,13 +73,147 @@ public class RideService : IRideService
     catch { /* ignore notification failures */ }
   }
 
+  private async Task ApplyRouteLockAsync(Ride ride, CancellationToken ct = default)
+  {
+    if (ride.IsRouteLocked) return;
+
+    var route = await _db.Routes.AsNoTracking()
+        .FirstOrDefaultAsync(r => r.Id == ride.RouteId, ct);
+    if (route == null) return;
+
+    ride.IsRouteLocked = true;
+    ride.LockedRouteId = ride.RouteId;
+    ride.LockedDestLatitude = route.DestinationLatitude;
+    ride.LockedDestLongitude = route.DestinationLongitude;
+    ride.LockedDestAddress = route.DestinationAddress;
+    ride.UpdatedAt = DateTime.UtcNow;
+  }
+
+  private static void ClearRouteLock(Ride ride)
+  {
+    ride.IsRouteLocked = false;
+    ride.LockedRouteId = null;
+    ride.LockedDestLatitude = null;
+    ride.LockedDestLongitude = null;
+    ride.LockedDestAddress = null;
+    ride.UpdatedAt = DateTime.UtcNow;
+  }
+
+  private async Task<Ride?> FindLockedActiveRideForDriverAsync(Guid driverUserId)
+  {
+    var rides = await _db.Rides
+        .AsNoTracking()
+        .Include(r => r.Participants)
+        .Include(r => r.Vehicle)
+        .Include(r => r.Route)
+        .Where(r => r.IsRouteLocked && !r.IsDeleted && LockActiveStatuses.Contains(r.Status))
+        .ToListAsync();
+
+    return rides.FirstOrDefault(r =>
+        r.Participants.Any(p =>
+            !p.IsDeleted &&
+            p.UserId == driverUserId &&
+            p.Role == ParticipantRole.Driver));
+  }
+
+  public async Task<ApiResponse<RideDto>> JoinLockedRideAsync(
+      Guid userId, Guid rideId, int seatsNeeded = 1)
+  {
+    seatsNeeded = Math.Max(1, seatsNeeded);
+    _db.ChangeTracker.Clear();
+
+    var ride = await _db.Rides
+        .AsNoTracking()
+        .Include(r => r.Participants)
+        .Include(r => r.Vehicle)
+        .FirstOrDefaultAsync(r => r.Id == rideId && !r.IsDeleted);
+
+    if (ride == null)
+      return ApiResponse<RideDto>.FailureResponse("Ride not found.");
+
+    if (!ride.IsRouteLocked)
+      return ApiResponse<RideDto>.FailureResponse("This ride is not open for sharing.");
+
+    if (!LockActiveStatuses.Contains(ride.Status))
+      return ApiResponse<RideDto>.FailureResponse("Ride is not active for joining.");
+
+    if (ride.Participants.Any(p => !p.IsDeleted && p.UserId == userId))
+      return ApiResponse<RideDto>.SuccessResponse(
+          await LoadDto(rideId),
+          "You are already on this ride.");
+
+    var passengerCount = ride.Participants.Count(p =>
+        !p.IsDeleted && p.Role == ParticipantRole.Passenger);
+    var capacity = ride.Vehicle?.SeatingCapacity > 0
+        ? ride.Vehicle.SeatingCapacity
+        : 3;
+    var free = capacity - passengerCount;
+    if (free < seatsNeeded)
+      return ApiResponse<RideDto>.FailureResponse(
+          $"Only {Math.Max(0, free)} seat(s) left on this shared ride.");
+
+    // Insert only — no tracked Ride graph (avoids concurrency on Ride row)
+    _db.RideParticipants.Add(new RideParticipant
+    {
+      Id = Guid.NewGuid(),
+      RideId = rideId,
+      UserId = userId,
+      Role = ParticipantRole.Passenger,
+      HasConfirmed = true,
+      ConfirmedAt = DateTime.UtcNow,
+      CreatedAt = DateTime.UtcNow
+    });
+
+    _db.RideHistories.Add(new RideHistory
+    {
+      Id = Guid.NewGuid(),
+      RideId = rideId,
+      FromStatus = ride.Status,
+      ToStatus = ride.Status,
+      ChangedByUserId = userId,
+      Note = "Passenger joined shared locked ride",
+      ChangedAt = DateTime.UtcNow,
+      CreatedAt = DateTime.UtcNow
+    });
+
+    try
+    {
+      await _db.SaveChangesAsync();
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+      _db.ChangeTracker.Clear();
+      var already = await _db.RideParticipants.AnyAsync(p =>
+          p.RideId == rideId && p.UserId == userId && !p.IsDeleted);
+      if (already)
+        return ApiResponse<RideDto>.SuccessResponse(
+            await LoadDto(rideId),
+            "You are already on this ride.");
+
+      return ApiResponse<RideDto>.FailureResponse(
+          "Could not join (data changed). Refresh and try Accept once more.");
+    }
+
+    await PublishStatusAsync(
+        rideId,
+        ride.Status.ToString(),
+        null,
+        "A passenger joined the shared ride.",
+        userId);
+
+    return ApiResponse<RideDto>.SuccessResponse(
+        await LoadDto(rideId),
+        "Joined shared ride.");
+  }
+
   public async Task<ApiResponse<RideDto>> CreateFromMatchAsync(Guid userId, Guid matchId)
   {
+    _db.ChangeTracker.Clear();
+
     var match = await _db.RideMatches
         .Include(m => m.RideRequest).ThenInclude(r => r!.Route)
         .Include(m => m.Vehicle)
         .FirstOrDefaultAsync(m => m.Id == matchId && !m.IsDeleted);
-
     if (match == null) return ApiResponse<RideDto>.FailureResponse("Match not found.");
     if (match.RideRequest.UserId != userId)
       return ApiResponse<RideDto>.FailureResponse("Only the passenger can create the ride from this match.");
@@ -80,19 +222,41 @@ public class RideService : IRideService
     if (match.Status != MatchStatus.Accepted && match.Status != MatchStatus.Pending)
       return ApiResponse<RideDto>.FailureResponse("Match must be pending or accepted.");
 
+    var locked = await FindLockedActiveRideForDriverAsync(match.MatchedUserId);
+    if (locked != null)
+    {
+      var seats = Math.Max(1, match.RideRequest.SeatsNeeded);
+      var join = await JoinLockedRideAsync(userId, locked.Id, seats);
+      if (join.Success)
+      {
+        _db.ChangeTracker.Clear();
+        var m = await _db.RideMatches
+            .Include(x => x.RideRequest)
+            .FirstOrDefaultAsync(x => x.Id == matchId && !x.IsDeleted);
+        if (m != null && m.Status == MatchStatus.Pending)
+        {
+          m.Status = MatchStatus.Accepted;
+          m.UpdatedAt = DateTime.UtcNow;
+          if (m.RideRequest != null)
+            m.RideRequest.Status = RideRequestStatus.Matched;
+          try { await _db.SaveChangesAsync(); }
+          catch (DbUpdateConcurrencyException) { /* match already accepted by Respond */ }
+        }
+      }
+      return join;
+    }
+
     if (match.Status == MatchStatus.Pending)
     {
       match.Status = MatchStatus.Accepted;
       match.UpdatedAt = DateTime.UtcNow;
       match.RideRequest.Status = RideRequestStatus.Matched;
     }
-
     if (await _db.Rides.AsNoTracking().AnyAsync(r => r.RideMatchId == matchId && !r.IsDeleted))
       return ApiResponse<RideDto>.FailureResponse("A ride already exists for this match.");
 
     var route = match.RideRequest.Route;
     var rideId = Guid.NewGuid();
-
     _db.Rides.Add(new Ride
     {
       Id = rideId,
@@ -105,7 +269,6 @@ public class RideService : IRideService
       Status = RideStatus.Matched,
       CreatedAt = DateTime.UtcNow
     });
-
     _db.RideParticipants.Add(new RideParticipant
     {
       Id = Guid.NewGuid(),
@@ -133,7 +296,6 @@ public class RideService : IRideService
       ChangedAt = DateTime.UtcNow,
       CreatedAt = DateTime.UtcNow
     });
-
     await _db.SaveChangesAsync();
     return ApiResponse<RideDto>.SuccessResponse(await LoadDto(rideId), "Ride created.");
   }
@@ -189,7 +351,7 @@ public class RideService : IRideService
     participant.UpdatedAt = DateTime.UtcNow;
 
     var allConfirmed = ride.Participants.Where(p => !p.IsDeleted).All(p => p.HasConfirmed);
-    var roleName = participant.Role.ToString(); // Driver | Passenger
+    var roleName = participant.Role.ToString();
 
     if (allConfirmed)
     {
@@ -200,6 +362,9 @@ public class RideService : IRideService
       ride.Status = RideStatus.Confirmed;
       ride.ConfirmedAt = DateTime.UtcNow;
       ride.UpdatedAt = DateTime.UtcNow;
+
+      await ApplyRouteLockAsync(ride);
+
       _db.RideHistories.Add(new RideHistory
       {
         Id = Guid.NewGuid(),
@@ -207,7 +372,7 @@ public class RideService : IRideService
         FromStatus = from,
         ToStatus = RideStatus.Confirmed,
         ChangedByUserId = userId,
-        Note = "Both parties confirmed",
+        Note = "Both parties confirmed — route locked for sharing",
         ChangedAt = DateTime.UtcNow,
         CreatedAt = DateTime.UtcNow
       });
@@ -234,12 +399,9 @@ public class RideService : IRideService
       return ApiResponse<RideDto>.FailureResponse("Data changed. Refresh and try Confirm again.");
     }
 
-    // Broadcast / inbox: other party must NOT see "Your confirmation..."
     var broadcastMsg = allConfirmed
         ? "Both parties confirmed. Ride is confirmed."
         : $"{roleName} confirmed the ride. Waiting for the other party to confirm.";
-
-    // HTTP response for the person who clicked Confirm
     var actorMsg = allConfirmed
         ? "Both parties confirmed. Ride is confirmed."
         : "Your confirmation recorded. Waiting for the other party.";
@@ -259,8 +421,14 @@ public class RideService : IRideService
   {
     var result = await SimpleTransition(id, userId, RideStatus.InProgress, false, "Ride started");
     if (!result.Success) return result;
+
     var ride = await _db.Rides.FirstOrDefaultAsync(r => r.Id == id);
-    if (ride != null) { ride.StartedAt = DateTime.UtcNow; await _db.SaveChangesAsync(); }
+    if (ride != null)
+    {
+      ride.StartedAt = DateTime.UtcNow;
+      await ApplyRouteLockAsync(ride);
+      await _db.SaveChangesAsync();
+    }
     return ApiResponse<RideDto>.SuccessResponse(await LoadDto(id), "Ride started.");
   }
 
@@ -268,8 +436,15 @@ public class RideService : IRideService
   {
     var result = await SimpleTransition(id, userId, RideStatus.Completed, false, "Ride completed");
     if (!result.Success) return result;
+
     var ride = await _db.Rides.FirstOrDefaultAsync(r => r.Id == id);
-    if (ride != null) { ride.CompletedAt = DateTime.UtcNow; ride.FareAmount ??= 0; await _db.SaveChangesAsync(); }
+    if (ride != null)
+    {
+      ride.CompletedAt = DateTime.UtcNow;
+      ride.FareAmount ??= 0;
+      ClearRouteLock(ride);
+      await _db.SaveChangesAsync();
+    }
     return ApiResponse<RideDto>.SuccessResponse(await LoadDto(id), "Ride completed.");
   }
 
@@ -288,7 +463,8 @@ public class RideService : IRideService
     ride.Status = RideStatus.Cancelled;
     ride.CancelledAt = DateTime.UtcNow;
     ride.CancellationReason = reason;
-    ride.UpdatedAt = DateTime.UtcNow;
+    ClearRouteLock(ride);
+
     _db.RideHistories.Add(new RideHistory
     {
       Id = Guid.NewGuid(),
@@ -328,6 +504,7 @@ public class RideService : IRideService
     var from = ride.Status;
     ride.Status = to;
     ride.UpdatedAt = DateTime.UtcNow;
+
     _db.RideHistories.Add(new RideHistory
     {
       Id = Guid.NewGuid(),
@@ -376,6 +553,8 @@ public class RideService : IRideService
     StartedAt = r.StartedAt,
     CompletedAt = r.CompletedAt,
     CreatedAt = r.CreatedAt,
+    IsRouteLocked = r.IsRouteLocked,
+    LockedDestAddress = r.LockedDestAddress,
     Participants = r.Participants?.Where(p => !p.IsDeleted).Select(p => new RideParticipantDto
     {
       UserId = p.UserId,
