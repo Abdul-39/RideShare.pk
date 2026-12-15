@@ -635,13 +635,13 @@ namespace RideSharing.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
-                    b.Property<double?>("LockedDestLatitude")
+                    b.Property<decimal?>("LockedDestLatitude")
                         .HasPrecision(9, 6)
-                        .HasColumnType("float(9)");
+                        .HasColumnType("decimal(9,6)");
 
-                    b.Property<double?>("LockedDestLongitude")
+                    b.Property<decimal?>("LockedDestLongitude")
                         .HasPrecision(9, 6)
-                        .HasColumnType("float(9)");
+                        .HasColumnType("decimal(9,6)");
 
                     b.Property<Guid?>("LockedRouteId")
                         .HasColumnType("uniqueidentifier");

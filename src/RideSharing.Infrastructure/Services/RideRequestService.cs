@@ -1,4 +1,3 @@
-
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -20,6 +19,14 @@ public class RideRequestService : IRideRequestService
   private readonly IRideService _rides;
   private readonly IHubContext<RideHub> _hub;
   private readonly ILogger<RideRequestService> _log;
+
+  private static readonly RideStatus[] LockActiveStatuses =
+  {
+    RideStatus.Confirmed,
+    RideStatus.DriverArriving,
+    RideStatus.DriverArrived,
+    RideStatus.InProgress
+  };
 
   public RideRequestService(
       RideSharingDbContext db,
@@ -100,12 +107,17 @@ public class RideRequestService : IRideRequestService
             .GroupBy(x => x.MatchedUserId)
             .Select(g => g.OrderByDescending(x => x.MatchScore).First()))
         {
-          await NotifyDriverAsync(
+          var title = m.IsSharedTripOffer ? "New shared ride match" : "New ride match";
+          var msg = m.IsSharedTripOffer
+              ? $"A co-passenger requested a shared ride along your active route ({pSrc} → {pDst})."
+              : $"A passenger nearby requested a ride ({pSrc} → {pDst}). Open matches to respond.";
+
+          await NotifyUserAsync(
               m.MatchedUserId,
               "NewMatch",
-              "New ride match",
-              $"A passenger nearby requested a ride ({pSrc} → {pDst}). Open matches to respond.",
-              null,
+              title,
+              msg,
+              m.LockedActiveRideId,
               m.MatchId);
         }
       }
@@ -193,19 +205,22 @@ public class RideRequestService : IRideRequestService
           .GroupBy(x => x.MatchedUserId)
           .Select(g => g.OrderByDescending(x => x.MatchScore).First()))
       {
-        await NotifyDriverAsync(
+        var title = m.IsSharedTripOffer ? "New shared ride match" : "New ride match";
+        var msg = m.IsSharedTripOffer
+            ? $"A co-passenger requested a shared ride along your active route ({pSrc} → {pDst})."
+            : $"A passenger nearby requested a ride ({pSrc} → {pDst}). Open matches to respond.";
+
+        await NotifyUserAsync(
             m.MatchedUserId,
             "NewMatch",
-            "New ride match",
-            $"A passenger nearby requested a ride ({pSrc} → {pDst}). Open matches to respond.",
-            null,
+            title,
+            msg,
+            m.LockedActiveRideId,
             m.MatchId);
       }
     }
 
-    return ApiResponse<List<MatchResultDto>>.SuccessResponse(
-        matches.ToList(),
-        matches.Count == 0 ? "No matches found." : $"Found {matches.Count} match(es).");
+    return await GetMatchesAsync(requestId, userId);
   }
 
   public async Task<ApiResponse<List<MatchResultDto>>> GetMatchesAsync(Guid requestId, Guid userId)
@@ -227,26 +242,58 @@ public class RideRequestService : IRideRequestService
         .OrderByDescending(m => m.MatchScore)
         .ToListAsync();
 
-    var dtos = matches.Select(m => new MatchResultDto
+    var driverIds = matches.Select(m => m.MatchedUserId).Distinct().ToList();
+
+    // Check if any matched driver currently has a locked active ride (shared ride awareness)
+    var lockedRides = await _db.Rides
+        .AsNoTracking()
+        .Include(r => r.Participants).ThenInclude(p => p.User)
+        .Where(r => r.IsRouteLocked && !r.IsDeleted && LockActiveStatuses.Contains(r.Status))
+        .ToListAsync();
+
+    var lockedRideByDriver = new Dictionary<Guid, Ride>();
+    foreach (var r in lockedRides)
     {
-      MatchId = m.Id,
-      RideRequestId = m.RideRequestId,
-      MatchedUserId = m.MatchedUserId,
-      MatchedUserName =
-            m.MatchedUser != null
-                ? $"{m.MatchedUser.FirstName} {m.MatchedUser.LastName[0]}."
-                : "",
-      IsVerified = m.MatchedUser?.IsVerified ?? false,
-      Gender = m.MatchedUser?.Gender.ToString() ?? "",
-      VehicleId = m.VehicleId,
-      VehicleInfo = m.Vehicle != null ? $"{m.Vehicle.Make} {m.Vehicle.Model}" : null,
-      SeatingCapacity = m.Vehicle?.SeatingCapacity,
-      MatchedRouteSource = m.MatchedRoute?.SourceAddress,
-      MatchedRouteDestination = m.MatchedRoute?.DestinationAddress,
-      MatchedDepartureTime = m.MatchedRoute?.PreferredDepartureTime.ToString("HH:mm"),
-      MatchScore = m.MatchScore,
-      ScoreBreakdown = m.ScoreBreakdown,
-      Status = m.Status.ToString()
+      var drv = r.Participants.FirstOrDefault(p => !p.IsDeleted && p.Role == ParticipantRole.Driver);
+      if (drv != null && driverIds.Contains(drv.UserId))
+        lockedRideByDriver[drv.UserId] = r;
+    }
+
+    var dtos = matches.Select(m =>
+    {
+      lockedRideByDriver.TryGetValue(m.MatchedUserId, out var lockedRide);
+      var coPassengers = lockedRide?.Participants
+          .Where(p => !p.IsDeleted &&
+                      p.Role == ParticipantRole.Passenger &&
+                      p.UserId != userId &&
+                      !string.Equals(p.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+          .Select(p => p.User != null ? $"{p.User.FirstName} {p.User.LastName}".Trim() : "Passenger")
+          .ToList() ?? new List<string>();
+
+      return new MatchResultDto
+      {
+        MatchId = m.Id,
+        RideRequestId = m.RideRequestId,
+        MatchedUserId = m.MatchedUserId,
+        MatchedUserName =
+              m.MatchedUser != null
+                  ? $"{m.MatchedUser.FirstName} {m.MatchedUser.LastName}".Trim()
+                  : "",
+        IsVerified = m.MatchedUser?.IsVerified ?? false,
+        Gender = m.MatchedUser?.Gender.ToString() ?? "",
+        VehicleId = m.VehicleId,
+        VehicleInfo = m.Vehicle != null ? $"{m.Vehicle.Make} {m.Vehicle.Model}" : null,
+        SeatingCapacity = m.Vehicle?.SeatingCapacity,
+        MatchedRouteSource = m.MatchedRoute?.SourceAddress,
+        MatchedRouteDestination = m.MatchedRoute?.DestinationAddress,
+        MatchedDepartureTime = m.MatchedRoute?.PreferredDepartureTime.ToString("HH:mm"),
+        MatchScore = m.MatchScore,
+        ScoreBreakdown = m.ScoreBreakdown,
+        Status = m.Status.ToString(),
+        LockedActiveRideId = lockedRide?.Id,
+        IsSharedTripOffer = lockedRide != null,
+        CoPassengers = coPassengers
+      };
     }).ToList();
 
     return ApiResponse<List<MatchResultDto>>.SuccessResponse(dtos);
@@ -264,6 +311,8 @@ public class RideRequestService : IRideRequestService
     var match = await _db.RideMatches
         .Include(m => m.RideRequest)
             .ThenInclude(r => r!.Route)
+        .Include(m => m.RideRequest)
+            .ThenInclude(r => r!.User)
         .FirstOrDefaultAsync(m => m.Id == matchId && !m.IsDeleted);
 
     if (match == null)
@@ -310,7 +359,6 @@ public class RideRequestService : IRideRequestService
 
     await _db.SaveChangesAsync();
 
-    // CRITICAL — prevents DbUpdateConcurrencyException on JoinLockedRideAsync.
     _db.ChangeTracker.Clear();
 
     var rideResult = await _rides.CreateFromMatchAsync(userId, matchId);
@@ -321,46 +369,61 @@ public class RideRequestService : IRideRequestService
                  (string.Equals(rideResult.Message, "Joined shared ride.", StringComparison.OrdinalIgnoreCase)
                   || (rideResult.Message?.Contains("Joined shared", StringComparison.OrdinalIgnoreCase) ?? false));
 
-    _log.LogInformation(
-        "RespondToMatch Accept: Match={MatchId}, RideSuccess={Ok}, Message={Msg}, RideId={RideId}, JoinedShared={Joined}",
-        matchId, rideResult.Success, rideResult.Message, rideId, joined);
-
     if (!rideResult.Success)
     {
-      _log.LogWarning("CreateFromMatchAsync failed after accept: {Msg}", rideResult.Message);
-
       return ApiResponse<RespondToMatchResultDto>.FailureResponse(
           rideResult.Message ?? "Match accepted but ride could not be created/joined.");
     }
 
     if (!rideId.HasValue || rideId.Value == Guid.Empty)
     {
-      _log.LogError(
-          "CreateFromMatchAsync succeeded but returned no valid RideId for Match {MatchId}",
-          matchId);
-
       return ApiResponse<RespondToMatchResultDto>.FailureResponse(
           "Ride operation succeeded but no valid Ride ID was returned.");
     }
 
     var src = match.RideRequest?.Route?.SourceAddress ?? "pickup";
     var dst = match.RideRequest?.Route?.DestinationAddress ?? "dropoff";
+    var joinerName = match.RideRequest?.User != null
+        ? $"{match.RideRequest.User.FirstName} {match.RideRequest.User.LastName}".Trim()
+        : "A passenger";
 
     await MarkDriverNewMatchesReadAsync(match.MatchedUserId);
 
     if (joined)
     {
-      await NotifyDriverAsync(
+      // 1. Notify Driver
+      await NotifyUserAsync(
           match.MatchedUserId,
-          "MatchAccepted",
-          "Passenger joined shared ride",
-          $"A passenger joined your active shared trip ({src} → {dst}).",
+          "SharedRideJoined",
+          "Shared Ride Matched",
+          $"{joinerName} joined your active shared ride ({src} → {dst}).",
           rideId,
           match.Id);
+
+      // 2. Notify Existing Co-Passengers (e.g., Passenger A)
+      var existingPassengers = await _db.RideParticipants
+          .AsNoTracking()
+          .Where(p => p.RideId == rideId.Value &&
+                      !p.IsDeleted &&
+                      p.Role == ParticipantRole.Passenger &&
+                      p.UserId != userId)
+          .Select(p => p.UserId)
+          .ToListAsync();
+
+      foreach (var existingPaxId in existingPassengers)
+      {
+        await NotifyUserAsync(
+            existingPaxId,
+            "SharedRideJoined",
+            "Shared Ride Update",
+            $"{joinerName} joined your shared ride ({src} → {dst}). You are now on a shared trip.",
+            rideId,
+            match.Id);
+      }
     }
     else
     {
-      await NotifyDriverAsync(
+      await NotifyUserAsync(
           match.MatchedUserId,
           "MatchAccepted",
           "Match accepted",
@@ -376,7 +439,7 @@ public class RideRequestService : IRideRequestService
           IsSharedTrip = joined
         },
         joined
-            ? "Joined shared ride. Driver notified."
+            ? "Joined shared ride. Driver and co-passenger notified."
             : "Match accepted. Ride created. Driver notified.");
   }
 
@@ -411,8 +474,8 @@ public class RideRequestService : IRideRequestService
     }
   }
 
-  private async Task NotifyDriverAsync(
-      Guid driverId,
+  private async Task NotifyUserAsync(
+      Guid targetUserId,
       string type,
       string title,
       string message,
@@ -422,11 +485,12 @@ public class RideRequestService : IRideRequestService
     try
     {
       NotificationType notifType = NotificationType.NewMatch;
-      if (string.Equals(type, "MatchAccepted", StringComparison.OrdinalIgnoreCase))
+      if (string.Equals(type, "MatchAccepted", StringComparison.OrdinalIgnoreCase) ||
+          string.Equals(type, "SharedRideJoined", StringComparison.OrdinalIgnoreCase))
         notifType = NotificationType.MatchAccepted;
 
       await _notifications.CreateForUserAsync(
-          driverId,
+          targetUserId,
           notifType,
           title,
           message,
@@ -435,13 +499,13 @@ public class RideRequestService : IRideRequestService
     }
     catch (Exception ex)
     {
-      _log.LogWarning(ex, "DB notification failed for driver {DriverId}", driverId);
+      _log.LogWarning(ex, "DB notification failed for user {UserId}", targetUserId);
     }
 
     try
     {
       await _hub.Clients
-          .Group(RideHub.UserGroup(driverId))
+          .Group(RideHub.UserGroup(targetUserId))
           .SendAsync("ReceiveUserNotification", new
           {
             type,
@@ -452,14 +516,10 @@ public class RideRequestService : IRideRequestService
             matchId,
             at = DateTime.UtcNow
           });
-
-      _log.LogInformation(
-          "SignalR ReceiveUserNotification sent to driver {DriverId} type={Type}",
-          driverId, type);
     }
     catch (Exception ex)
     {
-      _log.LogWarning(ex, "SignalR notify failed for driver {DriverId}", driverId);
+      _log.LogWarning(ex, "SignalR notify failed for user {UserId}", targetUserId);
     }
   }
 

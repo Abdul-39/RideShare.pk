@@ -1,4 +1,3 @@
-
 import {
   Component,
   OnInit,
@@ -7,8 +6,7 @@ import {
 } from '@angular/core';
 
 import { CommonModule } from '@angular/common';
-
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 
 import {
   RideRequestService,
@@ -117,7 +115,7 @@ import {
 
               @for (match of matches(); track match.matchId) {
 
-                <article class="match-card">
+                <article class="match-card" [class.shared-card]="isSharedMatch(match)">
 
                   <div class="match-top">
 
@@ -140,6 +138,10 @@ import {
                             </span>
                           }
 
+                          @if (isSharedMatch(match)) {
+                            <span class="shared-badge-tag">Shared Ride</span>
+                          }
+
                           @if (match.status === 'Accepted' || match.status === 'accepted') {
                             <span class="accepted-tag">Accepted</span>
                           }
@@ -154,24 +156,28 @@ import {
 
                   </div>
 
-                  @if (match.isSharedTripOffer) {
+                  @if (isSharedMatch(match)) {
                     <div class="shared-offer">
-                      <strong>Shared Ride Offer</strong>
+                      <strong>Shared Ride Offer — Active Trip in Progress</strong>
                       <span>
-                        Driver is on an active locked route.
+                        This driver already has an active locked corridor ride with another passenger onboard. You will share this trip along the route.
                       </span>
-
+                      @if (coPassengerNames(match).length > 0) {
+                        <span class="co-pax">
+                          Onboard co-passenger(s): <b>{{ coPassengerNames(match).join(', ') }}</b>
+                        </span>
+                      }
                       @if (match.lockedActiveRideId) {
                         <small>
-                          Active Ride ID: {{ match.lockedActiveRideId }}
+                          Active Ride ID: #{{ match.lockedActiveRideId.slice(0, 8) }}
                         </small>
                       }
                     </div>
                   } @else {
                     <div class="regular-offer">
-                      <strong>Regular Driver Match</strong>
+                      <strong>Direct Ride Match</strong>
                       <span>
-                        Driver is offering a new ride.
+                        Driver is offering a ride along this route.
                       </span>
                     </div>
                   }
@@ -179,14 +185,14 @@ import {
                   <div class="match-details">
 
                     <div class="detail-item">
-                      <small>Route source</small>
+                      <small>Driver corridor start</small>
                       <strong>
                         {{ match.matchedRouteSource || 'Not available' }}
                       </strong>
                     </div>
 
                     <div class="detail-item">
-                      <small>Route destination</small>
+                      <small>Driver corridor end</small>
                       <strong>
                         {{ match.matchedRouteDestination || 'Not available' }}
                       </strong>
@@ -228,6 +234,14 @@ import {
                       <span class="accepted-message">
                         Match accepted
                       </span>
+                      @if (createdRideId()) {
+                        <button
+                          type="button"
+                          class="accept-btn"
+                          (click)="openLifecycle(createdRideId()!)">
+                          Open Live Ride Lifecycle →
+                        </button>
+                      }
                     } @else {
 
                       <button
@@ -238,8 +252,8 @@ import {
 
                         {{
                           acceptingMatchId() === match.matchId
-                            ? 'Accepting...'
-                            : (match.isSharedTripOffer
+                            ? 'Joining...'
+                            : (isSharedMatch(match)
                                 ? 'Join Shared Ride'
                                 : 'Accept Match')
                         }}
@@ -346,6 +360,11 @@ import {
       margin-bottom: 20px;
     }
 
+    .match-card.shared-card {
+      border: 1.5px solid #7c3aed;
+      box-shadow: 0 8px 24px rgba(124, 58, 237, 0.09);
+    }
+
     .route-info {
       display: grid;
       gap: 18px;
@@ -447,12 +466,18 @@ import {
       font-size: 11px;
       padding: 4px 8px;
       border-radius: 20px;
+      font-weight: 700;
     }
 
     .verified-tag,
     .accepted-tag {
       color: #147a49;
       background: #e7f6ee;
+    }
+
+    .shared-badge-tag {
+      color: #5b21b6;
+      background: #ede9fe;
     }
 
     .unverified-tag {
@@ -481,9 +506,15 @@ import {
     }
 
     .shared-offer {
-      background: #eaf2ff;
-      border-left: 4px solid #2457c5;
-      color: #17418e;
+      background: #f5f3ff;
+      border-left: 4px solid #7c3aed;
+      color: #4c1d95;
+    }
+
+    .co-pax {
+      margin-top: 2px;
+      font-size: 13px;
+      color: #5b21b6;
     }
 
     .regular-offer {
@@ -600,6 +631,7 @@ export class MatchResultsComponent implements OnInit {
 
   private rideRequestService = inject(RideRequestService);
   private route = inject(ActivatedRoute);
+  private router = inject(Router);
 
   request = signal<RideRequestDto | null>(null);
   matches = signal<MatchResultDto[]>([]);
@@ -621,6 +653,19 @@ export class MatchResultsComponent implements OnInit {
     }
 
     this.load();
+  }
+
+  isSharedMatch(match: any): boolean {
+    return !!(match?.isSharedTripOffer || match?.IsSharedTripOffer || match?.lockedActiveRideId || match?.LockedActiveRideId);
+  }
+
+  coPassengerNames(match: any): string[] {
+    const list = match?.coPassengers || match?.CoPassengers;
+    return Array.isArray(list) ? list : [];
+  }
+
+  openLifecycle(rideId: string): void {
+    void this.router.navigate(['/app/rides/lifecycle', rideId]);
   }
 
   load(): void {
@@ -716,10 +761,7 @@ export class MatchResultsComponent implements OnInit {
             return;
           }
 
-          // Backend has already created or joined the ride.
-          // Do not create another ride from the frontend.
           const rideData = response.data;
-
           this.acceptingMatchId.set(null);
 
           if (!rideData?.rideId) {
@@ -731,7 +773,6 @@ export class MatchResultsComponent implements OnInit {
           }
 
           const rideId = rideData.rideId;
-
           this.createdRideId.set(rideId);
 
           this.matches.update(list =>
@@ -744,19 +785,16 @@ export class MatchResultsComponent implements OnInit {
 
           this.message.set(
             rideData.isSharedTrip
-              ? 'You successfully joined the driver’s active shared ride.'
+              ? 'You joined the driver’s active shared ride! Redirecting to Ride Lifecycle...'
               : 'Match accepted. Your ride has been created.'
           );
 
-          console.log('RIDE ID:', rideId);
-          console.log('SHARED TRIP:', rideData.isSharedTrip);
-          console.log('Ride Details URL:', `/app/rides/lifecycle/${rideId}`);
+          setTimeout(() => {
+            void this.router.navigate(['/app/rides/lifecycle', rideId]);
+          }, 900);
         },
         error: err => {
           this.acceptingMatchId.set(null);
-
-          console.error('MATCH RESPONSE ERROR:', err);
-
           this.error.set(
             err.error?.message || 'Failed to respond to match.'
           );

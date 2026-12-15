@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using RideSharing.Application.Common;
 using RideSharing.Application.DTOs.Rides;
 using RideSharing.Application.Interfaces;
@@ -15,6 +16,7 @@ public class RideService : IRideService
   private readonly RideSharingDbContext _db;
   private readonly IRideRealtimeNotifier _realtime;
   private readonly INotificationService _notifications;
+  private readonly IConfiguration? _config;
 
   private static readonly RideStatus[] LockActiveStatuses =
   {
@@ -24,11 +26,201 @@ public class RideService : IRideService
     RideStatus.InProgress
   };
 
-  public RideService(RideSharingDbContext db, IRideRealtimeNotifier realtime, INotificationService notifications)
+  public RideService(
+      RideSharingDbContext db,
+      IRideRealtimeNotifier realtime,
+      INotificationService notifications,
+      IConfiguration? config = null)
   {
     _db = db;
     _realtime = realtime;
     _notifications = notifications;
+    _config = config;
+  }
+
+  private decimal MinimumRequiredBalance =>
+      _config?.GetValue<decimal?>("WalletSettings:MinimumRequiredBalance") ?? 2000m;
+
+  private const decimal BaseFarePkr = 50m;
+  private const decimal PerKmRatePkr = 18m;
+  private const decimal MinimumLegFarePkr = 100m;
+  private const decimal SharedDiscountMultiplier = 0.65m; // 35% discount when sharing ride
+  private const decimal PlatformCommissionRate = 0.05m;   // 5% commission
+
+  private static double HaversineKm(double lat1, double lon1, double lat2, double lon2)
+  {
+    const double R = 6371.0;
+    var dLat = (lat2 - lat1) * Math.PI / 180.0;
+    var dLon = (lon2 - lon1) * Math.PI / 180.0;
+    var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
+            Math.Cos(lat1 * Math.PI / 180.0) * Math.Cos(lat2 * Math.PI / 180.0) *
+            Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+    return 2 * R * Math.Asin(Math.Min(1.0, Math.Sqrt(a)));
+  }
+
+  private static decimal CalculateRouteFare(Route? route, bool isShared)
+  {
+    if (route == null)
+      return isShared ? Math.Round(150m * SharedDiscountMultiplier, 0) : 150m;
+
+    var km = route.DistanceKm.HasValue && route.DistanceKm.Value > 0
+        ? (double)route.DistanceKm.Value
+        : HaversineKm(
+            (double)route.SourceLatitude, (double)route.SourceLongitude,
+            (double)route.DestinationLatitude, (double)route.DestinationLongitude) * 1.25;
+
+    var solo = Math.Max(MinimumLegFarePkr, Math.Round(BaseFarePkr + (decimal)km * PerKmRatePkr, 0));
+    return isShared ? Math.Max(80m, Math.Round(solo * SharedDiscountMultiplier, 0)) : solo;
+  }
+
+  private async Task<decimal> ComputePassengerShareAsync(Ride ride, Guid passengerUserId)
+  {
+    var passengerParticipants = ride.Participants
+        .Where(p => !p.IsDeleted && p.Role == ParticipantRole.Passenger)
+        .ToList();
+
+    var isShared = passengerParticipants.Count > 1;
+
+    var paxRequest = await _db.RideRequests
+        .AsNoTracking()
+        .Include(r => r.Route)
+        .Where(r => r.UserId == passengerUserId && !r.IsDeleted)
+        .OrderByDescending(r => r.CreatedAt)
+        .FirstOrDefaultAsync();
+
+    var routeToPrice = paxRequest?.Route ?? ride.Route;
+    if (routeToPrice == null && ride.RouteId != Guid.Empty)
+    {
+      routeToPrice = await _db.Routes.AsNoTracking().FirstOrDefaultAsync(r => r.Id == ride.RouteId);
+    }
+
+    return CalculateRouteFare(routeToPrice, isShared);
+  }
+
+  private static void SetProp(object target, string propName, object? value)
+  {
+    if (value == null) return;
+    var prop = target.GetType().GetProperty(propName);
+    if (prop == null || !prop.CanWrite) return;
+
+    var targetType = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
+    if (targetType.IsEnum)
+    {
+      if (value is string s && Enum.TryParse(targetType, s, true, out var parsed))
+        prop.SetValue(target, parsed);
+      else if (value.GetType() == targetType)
+        prop.SetValue(target, value);
+    }
+    else if (targetType.IsAssignableFrom(value.GetType()))
+    {
+      prop.SetValue(target, value);
+    }
+  }
+
+  private async Task SettlePassengerPaymentOnDropOffAsync(Ride ride, Guid passengerUserId, Guid driverUserId, decimal fareAmount)
+  {
+    if (fareAmount <= 0) return;
+
+    var commission = Math.Round(fareAmount * PlatformCommissionRate, 2);
+    var driverNet = Math.Round(fareAmount - commission, 2);
+
+    var paxWallet = await _db.Wallets.FirstOrDefaultAsync(w => w.UserId == passengerUserId);
+    var drvWallet = await _db.Wallets.FirstOrDefaultAsync(w => w.UserId == driverUserId);
+
+    if (drvWallet == null)
+    {
+      drvWallet = new Wallet
+      {
+        Id = Guid.NewGuid(),
+        UserId = driverUserId,
+        Balance = 0m,
+        Currency = "PKR",
+        CreatedAt = DateTime.UtcNow
+      };
+      _db.Wallets.Add(drvWallet);
+    }
+
+    var paymentEntityType = _db.Model.GetEntityTypes()
+        .FirstOrDefault(e => e.ClrType.Name == "Payment")?.ClrType;
+
+    var paymentId = Guid.NewGuid();
+    var txRef = $"WALLET-{Guid.NewGuid():N}"[..20].ToUpperInvariant();
+    var hasWalletFunds = paxWallet != null && paxWallet.Balance >= fareAmount;
+
+    if (paymentEntityType != null)
+    {
+      var paymentObj = Activator.CreateInstance(paymentEntityType);
+      if (paymentObj != null)
+      {
+        SetProp(paymentObj, "Id", paymentId);
+        SetProp(paymentObj, "RideId", ride.Id);
+        SetProp(paymentObj, "PayerId", passengerUserId);
+        SetProp(paymentObj, "PassengerId", passengerUserId);
+        SetProp(paymentObj, "PayeeId", driverUserId);
+        SetProp(paymentObj, "DriverId", driverUserId);
+        SetProp(paymentObj, "Amount", fareAmount);
+        SetProp(paymentObj, "Currency", "PKR");
+        SetProp(paymentObj, "Method", "Wallet");
+        SetProp(paymentObj, "PaymentMethod", "Wallet");
+        SetProp(paymentObj, "Status", hasWalletFunds ? "Completed" : "Pending");
+        SetProp(paymentObj, "TransactionReference", txRef);
+        SetProp(paymentObj, "Reference", txRef);
+        if (hasWalletFunds) SetProp(paymentObj, "PaidAt", DateTime.UtcNow);
+        SetProp(paymentObj, "CreatedAt", DateTime.UtcNow);
+        _db.Add(paymentObj);
+      }
+    }
+
+    if (hasWalletFunds && paxWallet != null)
+    {
+      paxWallet.Balance -= fareAmount;
+      paxWallet.UpdatedAt = DateTime.UtcNow;
+
+      drvWallet.Balance += driverNet;
+      drvWallet.UpdatedAt = DateTime.UtcNow;
+
+      var paxTx = new WalletTransaction
+      {
+        Id = Guid.NewGuid(),
+        WalletId = paxWallet.Id,
+        Amount = -fareAmount,
+        BalanceAfter = paxWallet.Balance,
+        Description = $"Shared ride fare paid (Ref: {txRef}) for Ride #{ride.Id.ToString()[..8]}",
+        CreatedAt = DateTime.UtcNow
+      };
+      SetProp(paxTx, "Type", "RidePayment");
+      SetProp(paxTx, "TransactionType", "RidePayment");
+      SetProp(paxTx, "PaymentId", paymentId);
+      SetProp(paxTx, "Reference", txRef);
+      _db.WalletTransactions.Add(paxTx);
+
+      var drvTx = new WalletTransaction
+      {
+        Id = Guid.NewGuid(),
+        WalletId = drvWallet.Id,
+        Amount = driverNet,
+        BalanceAfter = drvWallet.Balance,
+        Description = $"Ride earning (PKR {fareAmount:N0} - 5% fee PKR {commission:N0}, Ref: {txRef})",
+        CreatedAt = DateTime.UtcNow
+      };
+      SetProp(drvTx, "Type", "RideEarning");
+      SetProp(drvTx, "TransactionType", "RideEarning");
+      SetProp(drvTx, "PaymentId", paymentId);
+      SetProp(drvTx, "Reference", txRef);
+      _db.WalletTransactions.Add(drvTx);
+    }
+  }
+
+  private async Task<(bool Eligible, string? ErrorMessage)> CheckWalletEligibilityAsync(Guid userId, string roleLabel)
+  {
+    var wallet = await _db.Wallets.AsNoTracking().FirstOrDefaultAsync(w => w.UserId == userId);
+    var balance = wallet?.Balance ?? 0m;
+    if (balance < MinimumRequiredBalance)
+    {
+      return (false,
+          $"{roleLabel} must have at least PKR {MinimumRequiredBalance:N0} in their wallet to proceed with a ride (current balance: PKR {balance:N2}). Please top up your wallet first.");
+    }
+    return (true, null);
   }
 
   private async Task PublishStatusAsync(Guid rideId, string status, string? previous, string message, Guid? byUser)
@@ -68,7 +260,7 @@ public class RideService : IRideService
         _ => NotificationType.General
       };
       await _notifications.CreateForRideParticipantsAsync(
-          rideId, byUser, type, "Ride update", message, $"/app/rides/{rideId}");
+          rideId, byUser, type, "Ride update", message, $"/app/rides/lifecycle/{rideId}");
     }
     catch { /* ignore notification failures */ }
   }
@@ -117,14 +309,23 @@ public class RideService : IRideService
   }
 
   public async Task<ApiResponse<RideDto>> JoinLockedRideAsync(
-      Guid userId, Guid rideId, int seatsNeeded = 1)
+      Guid userId,
+      Guid rideId,
+      int seatsNeeded = 1,
+      string? pickupAddress = null,
+      string? destinationAddress = null)
   {
     seatsNeeded = Math.Max(1, seatsNeeded);
     _db.ChangeTracker.Clear();
 
+    var paxCheck = await CheckWalletEligibilityAsync(userId, "Passenger");
+    if (!paxCheck.Eligible)
+      return ApiResponse<RideDto>.FailureResponse(paxCheck.ErrorMessage!);
+
     var ride = await _db.Rides
-        .AsNoTracking()
-        .Include(r => r.Participants)
+        .Include(r => r.Participants).ThenInclude(p => p.User)
+        .Include(r => r.RideRequest)
+        .Include(r => r.Route)
         .Include(r => r.Vehicle)
         .FirstOrDefaultAsync(r => r.Id == rideId && !r.IsDeleted);
 
@@ -142,17 +343,49 @@ public class RideService : IRideService
           await LoadDto(rideId),
           "You are already on this ride.");
 
-    var passengerCount = ride.Participants.Count(p =>
-        !p.IsDeleted && p.Role == ParticipantRole.Passenger);
-    var capacity = ride.Vehicle?.SeatingCapacity > 0
-        ? ride.Vehicle.SeatingCapacity
-        : 3;
-    var free = capacity - passengerCount;
+    var joiningUser = await _db.Users.AsNoTracking()
+        .FirstOrDefaultAsync(u => u.Id == userId);
+
+    if (joiningUser == null)
+      return ApiResponse<RideDto>.FailureResponse("User not found.");
+
+    var activePassengers = ride.Participants
+        .Where(p =>
+            !p.IsDeleted &&
+            p.Role == ParticipantRole.Passenger &&
+            !string.Equals(p.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    var existingRideWomenOnly =
+        (ride.RideRequest != null &&
+         (ride.RideRequest.GenderPreference == GenderPreference.WomenOnly ||
+          ride.RideRequest.GenderPreference == GenderPreference.FemaleOnly)) ||
+        activePassengers.Any(p => p.User != null && p.User.WomenOnlyPreference);
+
+    if (existingRideWomenOnly && joiningUser.Gender != Gender.Female)
+    {
+      return ApiResponse<RideDto>.FailureResponse(
+          "This shared ride is restricted to women co-passengers only.");
+    }
+
+    if (joiningUser.WomenOnlyPreference &&
+        activePassengers.Any(p => p.User != null && p.User.Gender != Gender.Female))
+    {
+      return ApiResponse<RideDto>.FailureResponse(
+          "Cannot join this shared ride because a male co-passenger is already onboard.");
+    }
+
+    var activePassengerCount = activePassengers.Count;
+    var capacity = ride.Vehicle?.SeatingCapacity > 0 ? ride.Vehicle.SeatingCapacity : 3;
+    var free = capacity - activePassengerCount;
     if (free < seatsNeeded)
       return ApiResponse<RideDto>.FailureResponse(
           $"Only {Math.Max(0, free)} seat(s) left on this shared ride.");
 
-    // Insert only — no tracked Ride graph (avoids concurrency on Ride row)
+    var joinerName = $"{joiningUser.FirstName} {joiningUser.LastName}".Trim();
+    if (string.IsNullOrWhiteSpace(joinerName))
+      joinerName = "A new passenger";
+
     _db.RideParticipants.Add(new RideParticipant
     {
       Id = Guid.NewGuid(),
@@ -161,8 +394,16 @@ public class RideService : IRideService
       Role = ParticipantRole.Passenger,
       HasConfirmed = true,
       ConfirmedAt = DateTime.UtcNow,
+      Status = "Active",
+      PickupAddress = pickupAddress,
+      DestinationAddress = destinationAddress,
       CreatedAt = DateTime.UtcNow
     });
+
+    var totalPaxCount = ride.Participants.Count(p => !p.IsDeleted && p.Role == ParticipantRole.Passenger) + 1;
+    var baseSolo = CalculateRouteFare(ride.Route, false);
+    ride.FareAmount = Math.Round(baseSolo * SharedDiscountMultiplier * totalPaxCount, 0);
+    ride.UpdatedAt = DateTime.UtcNow;
 
     _db.RideHistories.Add(new RideHistory
     {
@@ -171,7 +412,7 @@ public class RideService : IRideService
       FromStatus = ride.Status,
       ToStatus = ride.Status,
       ChangedByUserId = userId,
-      Note = "Passenger joined shared locked ride",
+      Note = $"{joinerName} joined shared ride ({pickupAddress ?? "Pickup"} → {destinationAddress ?? "Drop-off"})",
       ChangedAt = DateTime.UtcNow,
       CreatedAt = DateTime.UtcNow
     });
@@ -198,7 +439,7 @@ public class RideService : IRideService
         rideId,
         ride.Status.ToString(),
         null,
-        "A passenger joined the shared ride.",
+        $"Shared ride update: {joinerName} joined this ride ({pickupAddress ?? "Pickup"} → {destinationAddress ?? "Drop-off"}).",
         userId);
 
     return ApiResponse<RideDto>.SuccessResponse(
@@ -210,23 +451,33 @@ public class RideService : IRideService
   {
     _db.ChangeTracker.Clear();
 
+    var paxCheck = await CheckWalletEligibilityAsync(userId, "Passenger");
+    if (!paxCheck.Eligible)
+      return ApiResponse<RideDto>.FailureResponse(paxCheck.ErrorMessage!);
+
     var match = await _db.RideMatches
         .Include(m => m.RideRequest).ThenInclude(r => r!.Route)
         .Include(m => m.Vehicle)
         .FirstOrDefaultAsync(m => m.Id == matchId && !m.IsDeleted);
     if (match == null) return ApiResponse<RideDto>.FailureResponse("Match not found.");
-    if (match.RideRequest.UserId != userId)
+    if (match.RideRequest == null || match.RideRequest.UserId != userId)
       return ApiResponse<RideDto>.FailureResponse("Only the passenger can create the ride from this match.");
     if (match.MatchedUserId == match.RideRequest.UserId)
       return ApiResponse<RideDto>.FailureResponse("Invalid match: driver and passenger are the same user.");
     if (match.Status != MatchStatus.Accepted && match.Status != MatchStatus.Pending)
       return ApiResponse<RideDto>.FailureResponse("Match must be pending or accepted.");
 
+    var drvCheck = await CheckWalletEligibilityAsync(match.MatchedUserId, "Driver");
+    if (!drvCheck.Eligible)
+      return ApiResponse<RideDto>.FailureResponse("Selected driver is currently ineligible (minimum wallet balance requirement not met). Please select another driver.");
+
     var locked = await FindLockedActiveRideForDriverAsync(match.MatchedUserId);
     if (locked != null)
     {
       var seats = Math.Max(1, match.RideRequest.SeatsNeeded);
-      var join = await JoinLockedRideAsync(userId, locked.Id, seats);
+      var reqSrc = match.RideRequest?.Route?.SourceAddress;
+      var reqDst = match.RideRequest?.Route?.DestinationAddress;
+      var join = await JoinLockedRideAsync(userId, locked.Id, seats, reqSrc, reqDst);
       if (join.Success)
       {
         _db.ChangeTracker.Clear();
@@ -240,7 +491,7 @@ public class RideService : IRideService
           if (m.RideRequest != null)
             m.RideRequest.Status = RideRequestStatus.Matched;
           try { await _db.SaveChangesAsync(); }
-          catch (DbUpdateConcurrencyException) { /* match already accepted by Respond */ }
+          catch (DbUpdateConcurrencyException) { }
         }
       }
       return join;
@@ -255,17 +506,24 @@ public class RideService : IRideService
     if (await _db.Rides.AsNoTracking().AnyAsync(r => r.RideMatchId == matchId && !r.IsDeleted))
       return ApiResponse<RideDto>.FailureResponse("A ride already exists for this match.");
 
-    var route = match.RideRequest.Route;
+    var driverRoute = match.MatchedRouteId.HasValue
+        ? await _db.Routes.AsNoTracking().FirstOrDefaultAsync(r => r.Id == match.MatchedRouteId.Value)
+        : null;
+    var route = driverRoute ?? match.RideRequest.Route;
+    var passengerRoute = match.RideRequest.Route ?? route;
+    var initialFare = CalculateRouteFare(passengerRoute, isShared: false);
     var rideId = Guid.NewGuid();
+
     _db.Rides.Add(new Ride
     {
       Id = rideId,
       RideRequestId = match.RideRequestId,
       RideMatchId = match.Id,
-      RouteId = route.Id,
+      RouteId = route!.Id,
       VehicleId = match.VehicleId,
       TravelDate = match.RideRequest.TravelDate,
       ScheduledDepartureTime = match.RideRequest.PreferredDepartureTime,
+      FareAmount = initialFare,
       Status = RideStatus.Matched,
       CreatedAt = DateTime.UtcNow
     });
@@ -275,6 +533,9 @@ public class RideService : IRideService
       RideId = rideId,
       UserId = match.RideRequest.UserId,
       Role = ParticipantRole.Passenger,
+      Status = "Active",
+      PickupAddress = match.RideRequest.Route?.SourceAddress,
+      DestinationAddress = match.RideRequest.Route?.DestinationAddress,
       CreatedAt = DateTime.UtcNow
     });
     _db.RideParticipants.Add(new RideParticipant
@@ -283,6 +544,7 @@ public class RideService : IRideService
       RideId = rideId,
       UserId = match.MatchedUserId,
       Role = ParticipantRole.Driver,
+      Status = "Active",
       CreatedAt = DateTime.UtcNow
     });
     _db.RideHistories.Add(new RideHistory
@@ -292,7 +554,7 @@ public class RideService : IRideService
       FromStatus = RideStatus.Requested,
       ToStatus = RideStatus.Matched,
       ChangedByUserId = userId,
-      Note = "Ride created from accepted match",
+      Note = $"Ride created from accepted match (Fare: PKR {initialFare:N0})",
       ChangedAt = DateTime.UtcNow,
       CreatedAt = DateTime.UtcNow
     });
@@ -341,6 +603,11 @@ public class RideService : IRideService
 
     var participant = ride.Participants.FirstOrDefault(p => p.UserId == userId && !p.IsDeleted);
     if (participant == null) return ApiResponse<RideDto>.FailureResponse("Not allowed.");
+
+    var walletCheck = await CheckWalletEligibilityAsync(userId, participant.Role.ToString());
+    if (!walletCheck.Eligible)
+      return ApiResponse<RideDto>.FailureResponse(walletCheck.ErrorMessage!);
+
     if (ride.Status != RideStatus.Matched)
       return ApiResponse<RideDto>.FailureResponse($"Cannot confirm from status {ride.Status}.");
     if (participant.HasConfirmed)
@@ -419,14 +686,24 @@ public class RideService : IRideService
 
   public async Task<ApiResponse<RideDto>> StartAsync(Guid id, Guid userId)
   {
+    var ride = await _db.Rides.Include(r => r.Participants).FirstOrDefaultAsync(r => r.Id == id && !r.IsDeleted);
+    if (ride == null) return ApiResponse<RideDto>.FailureResponse("Ride not found.");
+
+    foreach (var p in ride.Participants.Where(x => !x.IsDeleted))
+    {
+      var check = await CheckWalletEligibilityAsync(p.UserId, p.Role.ToString());
+      if (!check.Eligible)
+        return ApiResponse<RideDto>.FailureResponse(check.ErrorMessage!);
+    }
+
     var result = await SimpleTransition(id, userId, RideStatus.InProgress, false, "Ride started");
     if (!result.Success) return result;
 
-    var ride = await _db.Rides.FirstOrDefaultAsync(r => r.Id == id);
-    if (ride != null)
+    var updatedRide = await _db.Rides.FirstOrDefaultAsync(r => r.Id == id);
+    if (updatedRide != null)
     {
-      ride.StartedAt = DateTime.UtcNow;
-      await ApplyRouteLockAsync(ride);
+      updatedRide.StartedAt = DateTime.UtcNow;
+      await ApplyRouteLockAsync(updatedRide);
       await _db.SaveChangesAsync();
     }
     return ApiResponse<RideDto>.SuccessResponse(await LoadDto(id), "Ride started.");
@@ -434,18 +711,193 @@ public class RideService : IRideService
 
   public async Task<ApiResponse<RideDto>> CompleteAsync(Guid id, Guid userId)
   {
-    var result = await SimpleTransition(id, userId, RideStatus.Completed, false, "Ride completed");
-    if (!result.Success) return result;
+    _db.ChangeTracker.Clear();
+    var ride = await _db.Rides
+        .Include(r => r.Route)
+        .Include(r => r.Participants).ThenInclude(p => p.User)
+        .FirstOrDefaultAsync(r => r.Id == id && !r.IsDeleted);
 
-    var ride = await _db.Rides.FirstOrDefaultAsync(r => r.Id == id);
-    if (ride != null)
+    if (ride == null)
+      return ApiResponse<RideDto>.FailureResponse("Ride not found.");
+
+    var actor = ride.Participants.FirstOrDefault(p => p.UserId == userId && !p.IsDeleted);
+    if (actor == null)
+      return ApiResponse<RideDto>.FailureResponse("Not allowed.");
+
+    var activePassengers = ride.Participants
+        .Where(p => !p.IsDeleted &&
+                    p.Role == ParticipantRole.Passenger &&
+                    !string.Equals(p.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+        .ToList();
+
+    if (actor.Role == ParticipantRole.Passenger && activePassengers.Count > 1)
     {
-      ride.CompletedAt = DateTime.UtcNow;
-      ride.FareAmount ??= 0;
-      ClearRouteLock(ride);
-      await _db.SaveChangesAsync();
+      return await CompleteParticipantAsync(id, userId, userId);
     }
-    return ApiResponse<RideDto>.SuccessResponse(await LoadDto(id), "Ride completed.");
+
+    var driver = ride.Participants.FirstOrDefault(p => !p.IsDeleted && p.Role == ParticipantRole.Driver);
+    decimal totalCollected = 0m;
+
+    foreach (var p in activePassengers)
+    {
+      p.Status = "Completed";
+      p.CompletedAt = DateTime.UtcNow;
+      p.UpdatedAt = DateTime.UtcNow;
+
+      var paxFare = await ComputePassengerShareAsync(ride, p.UserId);
+      totalCollected += paxFare;
+      if (driver != null)
+      {
+        await SettlePassengerPaymentOnDropOffAsync(ride, p.UserId, driver.UserId, paxFare);
+      }
+    }
+
+    if (driver != null)
+    {
+      driver.Status = "Completed";
+      driver.CompletedAt = DateTime.UtcNow;
+      driver.UpdatedAt = DateTime.UtcNow;
+    }
+
+    try { RideStateMachine.EnsureCanTransition(ride.Status, RideStatus.Completed); }
+    catch (InvalidOperationException ex) { return ApiResponse<RideDto>.FailureResponse(ex.Message); }
+
+    var from = ride.Status;
+    ride.Status = RideStatus.Completed;
+    ride.CompletedAt = DateTime.UtcNow;
+    if (totalCollected > 0)
+      ride.FareAmount = Math.Max(ride.FareAmount ?? 0m, totalCollected);
+    else if (!ride.FareAmount.HasValue || ride.FareAmount <= 0)
+      ride.FareAmount = CalculateRouteFare(ride.Route, false);
+
+    ClearRouteLock(ride);
+
+    _db.RideHistories.Add(new RideHistory
+    {
+      Id = Guid.NewGuid(),
+      RideId = ride.Id,
+      FromStatus = from,
+      ToStatus = RideStatus.Completed,
+      ChangedByUserId = userId,
+      Note = $"Ride completed & fare settled (PKR {ride.FareAmount:N0})",
+      ChangedAt = DateTime.UtcNow,
+      CreatedAt = DateTime.UtcNow
+    });
+
+    await _db.SaveChangesAsync();
+    await PublishStatusAsync(id, RideStatus.Completed.ToString(), from.ToString(), $"Ride completed. Fare PKR {ride.FareAmount:N0} settled via wallet.", userId);
+    return ApiResponse<RideDto>.SuccessResponse(await LoadDto(id), $"Ride completed & PKR {ride.FareAmount:N0} settled!");
+  }
+
+  public async Task<ApiResponse<RideDto>> CompleteParticipantAsync(Guid id, Guid actorUserId, Guid? targetPassengerUserId = null)
+  {
+    _db.ChangeTracker.Clear();
+    var ride = await _db.Rides
+        .Include(r => r.Route)
+        .Include(r => r.Participants).ThenInclude(p => p.User)
+        .FirstOrDefaultAsync(r => r.Id == id && !r.IsDeleted);
+
+    if (ride == null)
+      return ApiResponse<RideDto>.FailureResponse("Ride not found.");
+
+    var actor = ride.Participants.FirstOrDefault(p => p.UserId == actorUserId && !p.IsDeleted);
+    if (actor == null)
+      return ApiResponse<RideDto>.FailureResponse("Not allowed.");
+
+    if (ride.Status != RideStatus.InProgress)
+      return ApiResponse<RideDto>.FailureResponse("Ride must be In Progress to complete a passenger drop-off.");
+
+    var passengerId = targetPassengerUserId ?? actorUserId;
+    if (actor.Role == ParticipantRole.Passenger && passengerId != actorUserId)
+      return ApiResponse<RideDto>.FailureResponse("Passengers can only complete their own leg.");
+
+    var target = ride.Participants.FirstOrDefault(p =>
+        !p.IsDeleted &&
+        p.Role == ParticipantRole.Passenger &&
+        p.UserId == passengerId);
+
+    if (target == null)
+      return ApiResponse<RideDto>.FailureResponse("Passenger not found on this ride.");
+
+    if (string.Equals(target.Status, "Completed", StringComparison.OrdinalIgnoreCase))
+      return ApiResponse<RideDto>.SuccessResponse(await LoadDto(id), "Passenger drop-off already completed.");
+
+    target.Status = "Completed";
+    target.CompletedAt = DateTime.UtcNow;
+    target.UpdatedAt = DateTime.UtcNow;
+
+    var driver = ride.Participants.FirstOrDefault(p => !p.IsDeleted && p.Role == ParticipantRole.Driver);
+    var paxFare = await ComputePassengerShareAsync(ride, target.UserId);
+    if (driver != null)
+    {
+      await SettlePassengerPaymentOnDropOffAsync(ride, target.UserId, driver.UserId, paxFare);
+    }
+
+    var remainingActive = ride.Participants.Count(p =>
+        !p.IsDeleted &&
+        p.Role == ParticipantRole.Passenger &&
+        !string.Equals(p.Status, "Completed", StringComparison.OrdinalIgnoreCase));
+
+    var paxName = target.User != null
+        ? $"{target.User.FirstName} {target.User.LastName}".Trim()
+        : "Passenger";
+
+    if (remainingActive == 0)
+    {
+      if (driver != null)
+      {
+        driver.Status = "Completed";
+        driver.CompletedAt = DateTime.UtcNow;
+        driver.UpdatedAt = DateTime.UtcNow;
+      }
+
+      var from = ride.Status;
+      ride.Status = RideStatus.Completed;
+      ride.CompletedAt = DateTime.UtcNow;
+      if (!ride.FareAmount.HasValue || ride.FareAmount <= 0)
+        ride.FareAmount = paxFare;
+      ClearRouteLock(ride);
+
+      _db.RideHistories.Add(new RideHistory
+      {
+        Id = Guid.NewGuid(),
+        RideId = ride.Id,
+        FromStatus = from,
+        ToStatus = RideStatus.Completed,
+        ChangedByUserId = actorUserId,
+        Note = $"{paxName} dropped off (PKR {paxFare:N0} settled) — all passengers completed",
+        ChangedAt = DateTime.UtcNow,
+        CreatedAt = DateTime.UtcNow
+      });
+
+      await _db.SaveChangesAsync();
+      await PublishStatusAsync(id, RideStatus.Completed.ToString(), from.ToString(), $"{paxName} dropped off (PKR {paxFare:N0} settled). Trip completed.", actorUserId);
+      return ApiResponse<RideDto>.SuccessResponse(await LoadDto(id), $"{paxName} dropped off (PKR {paxFare:N0} settled). Trip completed.");
+    }
+
+    _db.RideHistories.Add(new RideHistory
+    {
+      Id = Guid.NewGuid(),
+      RideId = ride.Id,
+      FromStatus = ride.Status,
+      ToStatus = ride.Status,
+      ChangedByUserId = actorUserId,
+      Note = $"{paxName} dropped off at destination — PKR {paxFare:N0} shared fare settled ({remainingActive} passenger remaining)",
+      ChangedAt = DateTime.UtcNow,
+      CreatedAt = DateTime.UtcNow
+    });
+
+    await _db.SaveChangesAsync();
+    await PublishStatusAsync(
+        id,
+        ride.Status.ToString(),
+        null,
+        $"{paxName} reached destination (PKR {paxFare:N0} shared fare settled). Shared ride continues for remaining passenger.",
+        actorUserId);
+
+    return ApiResponse<RideDto>.SuccessResponse(
+        await LoadDto(id),
+        $"{paxName} dropped off & PKR {paxFare:N0} shared fare settled. Ride continues for remaining passenger.");
   }
 
   public async Task<ApiResponse<RideDto>> CancelAsync(Guid id, Guid userId, string? reason)
@@ -455,6 +907,9 @@ public class RideService : IRideService
     if (ride == null) return ApiResponse<RideDto>.FailureResponse("Ride not found.");
     if (!ride.Participants.Any(p => p.UserId == userId && !p.IsDeleted))
       return ApiResponse<RideDto>.FailureResponse("Not allowed.");
+
+    if (ride.Status == RideStatus.InProgress)
+      return ApiResponse<RideDto>.FailureResponse("Ride cannot be cancelled once it has started.");
 
     try { RideStateMachine.EnsureCanTransition(ride.Status, RideStatus.Cancelled); }
     catch (InvalidOperationException ex) { return ApiResponse<RideDto>.FailureResponse(ex.Message); }
@@ -534,40 +989,59 @@ public class RideService : IRideService
           .Include(r => r.History)
           .FirstOrDefaultAsync(r => r.Id == id && !r.IsDeleted);
 
-  private async Task<RideDto> LoadDto(Guid id) => Map((await LoadRide(id))!);
-
-  private static RideDto Map(Ride r) => new()
+  private async Task<RideDto> LoadDto(Guid id)
   {
-    Id = r.Id,
-    RouteId = r.RouteId,
-    SourceAddress = r.Route?.SourceAddress ?? "",
-    DestinationAddress = r.Route?.DestinationAddress ?? "",
-    TravelDate = r.TravelDate,
-    ScheduledDepartureTime = r.ScheduledDepartureTime.ToString("HH:mm"),
-    Status = r.Status.ToString(),
-    VehicleId = r.VehicleId,
-    VehicleInfo = r.Vehicle != null ? $"{r.Vehicle.Make} {r.Vehicle.Model}" : null,
-    FareAmount = r.FareAmount,
-    CancellationReason = r.CancellationReason,
-    ConfirmedAt = r.ConfirmedAt,
-    StartedAt = r.StartedAt,
-    CompletedAt = r.CompletedAt,
-    CreatedAt = r.CreatedAt,
-    IsRouteLocked = r.IsRouteLocked,
-    LockedDestAddress = r.LockedDestAddress,
-    Participants = r.Participants?.Where(p => !p.IsDeleted).Select(p => new RideParticipantDto
+    var ride = await LoadRide(id);
+    return ride == null ? new RideDto { Id = id } : Map(ride);
+  }
+
+  private static RideDto Map(Ride r)
+  {
+    var activeParts = r.Participants?.Where(p => !p.IsDeleted).ToList() ?? new List<RideParticipant>();
+    var passengerCount = activeParts.Count(p => p.Role == ParticipantRole.Passenger);
+    var isShared = passengerCount > 1;
+    var computedFare = r.FareAmount.HasValue && r.FareAmount.Value > 0
+        ? r.FareAmount.Value
+        : CalculateRouteFare(r.Route, isShared) * Math.Max(1, passengerCount);
+
+    return new RideDto
     {
-      UserId = p.UserId,
-      FullName = p.User != null ? $"{p.User.FirstName} {p.User.LastName}" : "",
-      Role = p.Role.ToString(),
-      HasConfirmed = p.HasConfirmed
-    }).ToList() ?? new(),
-    History = r.History?.OrderBy(h => h.ChangedAt).Select(h => new RideHistoryItemDto
-    {
-      FromStatus = h.FromStatus.ToString(),
-      ToStatus = h.ToStatus.ToString(),
-      Note = h.Note,
-      ChangedAt = h.ChangedAt
-    }).ToList() ?? new()
-  };
+      Id = r.Id,
+      RouteId = r.RouteId,
+      SourceAddress = r.Route?.SourceAddress ?? "",
+      DestinationAddress = r.Route?.DestinationAddress ?? "",
+      TravelDate = r.TravelDate,
+      ScheduledDepartureTime = r.ScheduledDepartureTime.ToString("HH:mm"),
+      Status = r.Status.ToString(),
+      VehicleId = r.VehicleId,
+      VehicleInfo = r.Vehicle != null ? $"{r.Vehicle.Make} {r.Vehicle.Model}" : null,
+      FareAmount = computedFare,
+      CancellationReason = r.CancellationReason,
+      ConfirmedAt = r.ConfirmedAt,
+      StartedAt = r.StartedAt,
+      CompletedAt = r.CompletedAt,
+      CreatedAt = r.CreatedAt,
+      IsRouteLocked = r.IsRouteLocked,
+      LockedDestAddress = r.LockedDestAddress,
+      IsSharedTrip = isShared,
+      Participants = activeParts.Select(p => new RideParticipantDto
+      {
+        UserId = p.UserId,
+        FullName = p.User != null ? $"{p.User.FirstName} {p.User.LastName}".Trim() : "",
+        Role = p.Role.ToString(),
+        HasConfirmed = p.HasConfirmed,
+        Status = string.IsNullOrWhiteSpace(p.Status) ? "Active" : p.Status,
+        CompletedAt = p.CompletedAt,
+        PickupAddress = p.PickupAddress,
+        DestinationAddress = p.DestinationAddress
+      }).ToList(),
+      History = r.History?.OrderBy(h => h.ChangedAt).Select(h => new RideHistoryItemDto
+      {
+        FromStatus = h.FromStatus.ToString(),
+        ToStatus = h.ToStatus.ToString(),
+        Note = h.Note,
+        ChangedAt = h.ChangedAt
+      }).ToList() ?? new()
+    };
+  }
 }

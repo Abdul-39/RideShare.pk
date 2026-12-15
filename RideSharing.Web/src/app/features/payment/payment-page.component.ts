@@ -6,12 +6,6 @@ import { HttpClient } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/services/auth.service';
 
-/**
- * Better role flow:
- * - Pure Driver  → only Earnings (received payments). No wallet, no pay form.
- * - Pure Passenger → wallet link + pay for rides.
- * - Both roles   → earnings on top, then pay-as-passenger below.
- */
 @Component({
   selector: 'app-payment-page',
   standalone: true,
@@ -21,35 +15,36 @@ import { AuthService } from '../../core/services/auth.service';
       <header class="head">
         <div>
           <div class="chips">
-            <span class="chip">{{ isPureDriver() ? 'Earnings' : 'Payments' }}</span>
-            @if (isPureDriver()) {
-              <span class="chip gold">Driver · Received only</span>
-            } @else if (isDriverView()) {
-              <span class="chip gold">Driver + Passenger</span>
-            } @else {
-              <span class="chip gold">Passenger · Pay rides</span>
-            }
+            <span class="chip">{{ isPureDriver() ? 'Earnings & Wallet' : 'Payments' }}</span>
+            <span class="chip gold">Min Rs. 2,000 Wallet Rule</span>
           </div>
           <h1>
-            @if (isPureDriver()) { Earnings }
+            @if (isPureDriver()) { Earnings &amp; Wallet }
             @else if (isDriverView()) { Earnings &amp; payments }
             @else { Pay your ride }
           </h1>
           <p class="sub">
             @if (isPureDriver()) {
-              Passengers pay you. Here you only see received payments (pending / completed).
+              Maintain at least Rs. 2,000 in your wallet to go online. In-app payments credit directly to your wallet without sharing personal numbers.
             } @else if (isDriverView()) {
               Top: money you received as driver. Below: pay for rides you took as passenger.
             } @else {
-              Select a ride and pay. Driver is recorded as payee automatically.
+              Pay via in-app Wallet (no personal number sharing needed) or Cash.
             }
           </p>
         </div>
-        <!-- Wallet only for passengers (deposit / mock balance) -->
-        @if (!isPureDriver()) {
-          <a routerLink="/app/wallet" class="btn ghost">Open wallet</a>
-        }
+        <!-- Wallet now visible for BOTH Drivers and Passengers -->
+        <a routerLink="/app/wallet" class="btn primary">
+          Wallet: Rs. {{ walletBalance() | number:'1.0-0' }}
+        </a>
       </header>
+
+      @if (walletBalance() < 2000) {
+        <div class="elig-banner">
+          <strong>Wallet Balance Below Rs. 2,000 (Current: Rs. {{ walletBalance() | number:'1.2-2' }})</strong>
+          <span>Both drivers and passengers must keep at least Rs. 2,000 in their wallet to participate in rides. <a routerLink="/app/wallet">Top up now →</a></span>
+        </div>
+      }
 
       <!-- ===== DRIVER EARNINGS (always for drivers) ===== -->
       @if (isDriverView()) {
@@ -63,8 +58,10 @@ import { AuthService } from '../../core/services/auth.service';
             <strong class="warn">Rs. {{ driverTotals().pending }}</strong>
           </div>
           <div class="stat">
-            <span class="muted">Count</span>
-            <strong>{{ receivedPayments().length }}</strong>
+            <span class="muted">Wallet Balance</span>
+            <strong [class.ok]="walletBalance() >= 2000" [class.err]="walletBalance() < 2000">
+              Rs. {{ walletBalance() | number:'1.0-0' }}
+            </strong>
           </div>
         </section>
 
@@ -131,8 +128,8 @@ import { AuthService } from '../../core/services/auth.service';
 
           <label class="lbl">Method
             <select class="inp" [(ngModel)]="method" name="m" (ngModelChange)="onMethodChange()">
+              <option value="MockWallet">In-App Wallet (Instant · No number sharing)</option>
               <option value="Cash">Cash (pay driver in person)</option>
-              <option value="MockWallet">Mock Wallet</option>
               <option value="JazzCash">JazzCash</option>
               <option value="EasyPaisa">EasyPaisa</option>
             </select>
@@ -145,7 +142,7 @@ import { AuthService } from '../../core/services/auth.service';
           }
 
           @if (!showOtp()) {
-            <button type="button" class="btn primary" (click)="pay()" [disabled]="busy() || !selectedRideId">
+            <button type="button" class="btn primary" (click)="pay()" [disabled]="busy() || !selectedRideId || walletBalance() < 2000">
               {{ payButtonLabel() }}
             </button>
           } @else {
@@ -181,7 +178,7 @@ import { AuthService } from '../../core/services/auth.service';
     </div>
   `,
   styles: [`
-    .head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+    .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem; }
     .subhead { margin: 1.25rem 0 0.5rem; }
     .chips { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-bottom: 0.35rem; }
     .chip {
@@ -189,13 +186,21 @@ import { AuthService } from '../../core/services/auth.service';
       background: #e8f8f1; color: #0b7f58;
     }
     .chip.gold { background: #fff7cc; color: #a16207; }
+    .elig-banner {
+      display: flex; flex-direction: column; gap: 0.2rem;
+      background: #fff1f2; border: 1px solid #fecdd3; color: #be123c;
+      padding: 0.85rem 1rem; border-radius: 16px; margin-bottom: 0.9rem; font-size: 0.85rem;
+      max-width: 560px;
+    }
+    .elig-banner a { color: #9f1239; font-weight: 800; }
     h1 { margin: 0; font-size: 1.35rem; font-weight: 800; }
     h2 { margin: 0 0 0.75rem; font-size: 1.05rem; font-weight: 800; }
-    .sub { margin: 0.25rem 0 0; color: #64748b; font-size: 0.9rem; }
+    .sub { margin: 0.25rem 0 0; color: #64748b; font-size: 0.9rem; max-width: 540px; }
     .card {
-      background: #fff; border: 1px solid #b7ebc9; border-radius: 16px;
+      background: rgba(255,255,255,.88); backdrop-filter: blur(16px);
+      border: 1px solid rgba(255,255,255,.95); border-radius: 18px;
       padding: 1.15rem; margin-bottom: 0.9rem;
-      box-shadow: 0 6px 18px rgba(15,23,42,0.04); max-width: 560px;
+      box-shadow: 0 12px 36px rgba(15,23,42,.08); max-width: 560px;
     }
     .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; }
     .stat { text-align: center; }
@@ -211,7 +216,7 @@ import { AuthService } from '../../core/services/auth.service';
       border: none; cursor: pointer; margin-top: 0.5rem; margin-right: 0.4rem; text-decoration: none;
     }
     .btn.sm { min-height: 36px; padding: 0.35rem 0.85rem; font-size: 0.78rem; margin-top: 0; }
-    .btn.primary { background: #0d9f6e; color: #fff; }
+    .btn.primary { background: linear-gradient(180deg,#34d399,#12b76a); color: #fff; }
     .btn.ghost { background: #fff; border: 1px solid #e2e8f0; color: #0f172a; }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .row-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
@@ -236,54 +241,8 @@ import { AuthService } from '../../core/services/auth.service';
       background: #f0fdf4; border: 1px solid #a7f3d0;
     }
     .muted { color: #64748b; font-size: 0.88rem; }
-    .err { color: #e11d48; } .ok { color: #0d9f6e; } .warn { color: #ca8a04; }
-  
-
-/* === Phase 5 glass === */
-
-/* Phase 5 glass common */
-.rs-page,.page,.wrap{max-width:960px}
-h1{font-weight:800;letter-spacing:-.02em}
-.sub,.muted{color:#64748b}
-.glass,.card,.panel,.block,.box{
-  background:rgba(255,255,255,.82)!important;
-  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-  border:1px solid rgba(255,255,255,.9)!important;
-  border-radius:18px!important;
-  box-shadow:0 12px 36px rgba(15,23,42,.08)!important;
-}
-.btn,.button,button.primary,.btn-primary{
-  min-height:46px;border-radius:999px!important;font-weight:800!important;border:none;
-}
-.btn.primary,.btn-primary,button.primary{
-  background:linear-gradient(180deg,#34d399,#12b76a)!important;color:#fff!important;
-  box-shadow:0 8px 18px rgba(18,183,106,.35)!important;
-}
-.btn.danger,.btn-danger,button.danger{
-  background:linear-gradient(180deg,#fb7185,#e11d48)!important;color:#fff!important;
-}
-.btn.ghost,.btn-ghost{
-  background:rgba(255,255,255,.85)!important;border:1px solid rgba(15,23,42,.08)!important;color:#0f172a!important;
-}
-.inp,input,select,textarea{
-  min-height:46px;border-radius:14px!important;
-  border:1px solid rgba(15,23,42,.08)!important;
-  background:rgba(255,255,255,.95)!important;
-}
-.inp:focus,input:focus,select:focus,textarea:focus{
-  border-color:rgba(18,183,106,.5)!important;
-  box-shadow:0 0 0 3px rgba(18,183,106,.12)!important;outline:none;
-}
-.chip,.badge,.status{
-  border-radius:999px;font-weight:800;font-size:.72rem;
-}
-.err{color:#be123c}
-.ok{color:#047857}
-
-.method,.pay-card{
-  border-radius:16px!important;
-}
-`]
+    .err { color: #be123c; font-weight: 700; } .ok { color: #047857; font-weight: 700; } .warn { color: #ca8a04; }
+  `]
 })
 export class PaymentPageComponent implements OnInit {
   private http = inject(HttpClient);
@@ -291,12 +250,13 @@ export class PaymentPageComponent implements OnInit {
   private api = (environment.apiUrl || '/api/v1').replace(/\/$/, '');
 
   selectedRideId = '';
-  method = 'Cash';
+  method = 'MockWallet';
   mobileAccount = '';
   mobileMasked = '';
   otp = '';
   pendingPaymentId = '';
 
+  walletBalance = signal(0);
   rides = signal<any[]>([]);
   payments = signal<any[]>([]);
   fare = signal<any | null>(null);
@@ -344,8 +304,19 @@ export class PaymentPageComponent implements OnInit {
 
   ngOnInit(): void {
     this.myUserId = this.resolveUserId();
+    this.loadWallet();
     this.reloadPayments();
     if (!this.isPureDriver()) this.loadRides();
+  }
+
+  loadWallet(): void {
+    this.http.get<any>(`${this.api}/wallets/me`).subscribe({
+      next: (r) => {
+        const d = r?.data ?? r;
+        this.walletBalance.set(Number(d?.balance ?? 0));
+      },
+      error: () => {}
+    });
   }
 
   hasRole(role: string): boolean {
@@ -367,7 +338,6 @@ export class PaymentPageComponent implements OnInit {
     return this.hasRole('Passenger');
   }
 
-  /** Driver only — no passenger role */
   isPureDriver(): boolean {
     return this.isDriver() && !this.isPassenger();
   }
@@ -398,7 +368,7 @@ export class PaymentPageComponent implements OnInit {
   payButtonLabel(): string {
     if (this.method === 'Cash') return 'Confirm cash paid to driver';
     if (this.needsMobile()) return 'Send OTP & pay';
-    return 'Pay now';
+    return 'Pay from In-App Wallet';
   }
 
   shortId(id: string | undefined): string {
@@ -482,6 +452,11 @@ export class PaymentPageComponent implements OnInit {
     this.busy.set(true);
     this.err.set('');
     this.msg.set('');
+    if (this.walletBalance() < 2000) {
+      this.busy.set(false);
+      this.err.set('Minimum Rs. 2,000 wallet balance is required.');
+      return;
+    }
     if (!this.selectedRideId) {
       this.busy.set(false);
       this.err.set('Select a ride first.');
@@ -498,6 +473,10 @@ export class PaymentPageComponent implements OnInit {
     this.http.post<any>(`${this.api}/payments`, body).subscribe({
       next: (r) => {
         this.busy.set(false);
+        if (r?.success === false) {
+          this.err.set(r.message || 'Payment failed');
+          return;
+        }
         const d = r?.data ?? r;
         this.msg.set(r?.message || d?.message || 'Payment recorded');
         if (d?.requiresConfirmation) {
@@ -507,10 +486,11 @@ export class PaymentPageComponent implements OnInit {
         } else {
           this.msg.set(
             this.method === 'Cash'
-              ? 'Cash payment completed — driver can see it under Earnings.'
-              : (r?.message || 'Payment completed.')
+              ? 'Cash payment completed — 5% commission settled from driver wallet.'
+              : (r?.message || 'In-app wallet payment completed — driver credited automatically.')
           );
         }
+        this.loadWallet();
         this.reloadPayments();
       },
       error: (e) => {
@@ -535,6 +515,7 @@ export class PaymentPageComponent implements OnInit {
           this.showOtp.set(false);
           this.otp = '';
           this.pendingPaymentId = '';
+          this.loadWallet();
           this.reloadPayments();
         },
         error: (e) => {

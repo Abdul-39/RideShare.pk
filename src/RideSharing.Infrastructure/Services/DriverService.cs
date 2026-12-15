@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using RideSharing.Application.Common;
 using RideSharing.Application.DTOs.Drivers;
 using RideSharing.Application.Interfaces;
@@ -11,8 +12,16 @@ namespace RideSharing.Infrastructure.Services;
 public class DriverService : IDriverService
 {
   private readonly RideSharingDbContext _db;
+  private readonly IConfiguration? _config;
 
-  public DriverService(RideSharingDbContext db) => _db = db;
+  public DriverService(RideSharingDbContext db, IConfiguration? config = null)
+  {
+    _db = db;
+    _config = config;
+  }
+
+  private decimal MinimumRequiredBalance =>
+      _config?.GetValue<decimal?>("WalletSettings:MinimumRequiredBalance") ?? 2000m;
 
   public async Task<ApiResponse<DriverProfileDto>> GetMyDriverProfileAsync(Guid userId)
   {
@@ -30,13 +39,18 @@ public class DriverService : IDriverService
     var profile = await _db.DriverProfiles.FirstOrDefaultAsync(d => d.UserId == userId && !d.IsDeleted);
     if (profile == null)
     {
+      var walletBal = await _db.Wallets.AsNoTracking()
+          .Where(w => w.UserId == userId)
+          .Select(w => w.Balance)
+          .FirstOrDefaultAsync();
+
       return ApiResponse<DriverProfileDto>.SuccessResponse(new DriverProfileDto
       {
         UserId = userId,
         FullName = $"{user.FirstName} {user.LastName}",
         Email = user.Email,
         VerificationStatus = VerificationStatus.Pending.ToString(),
-        IsAvailable = true,
+        IsAvailable = walletBal >= MinimumRequiredBalance,
         IsSharingEnabled = false
       });
     }
@@ -56,6 +70,18 @@ public class DriverService : IDriverService
     var isDriver = user.UserRoles.Any(ur => ur.Role.Name == "Driver" || ur.Role.Name == "Admin");
     if (!isDriver)
       return ApiResponse<DriverProfileDto>.FailureResponse("Only drivers can update driver profile.");
+
+    // Enforce PKR 2,000 minimum wallet balance before driver can go Online / Available
+    if (request.IsAvailable)
+    {
+      var wallet = await _db.Wallets.AsNoTracking().FirstOrDefaultAsync(w => w.UserId == userId);
+      var currentBalance = wallet?.Balance ?? 0m;
+      if (currentBalance < MinimumRequiredBalance)
+      {
+        return ApiResponse<DriverProfileDto>.FailureResponse(
+            $"Minimum PKR {MinimumRequiredBalance:N0} wallet balance is required to go online. Your current balance is PKR {currentBalance:N2}.");
+      }
+    }
 
     var profile = await _db.DriverProfiles.FirstOrDefaultAsync(d => d.UserId == userId && !d.IsDeleted);
     if (profile == null)

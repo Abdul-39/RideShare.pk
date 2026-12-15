@@ -57,6 +57,8 @@ public class MatchResultDto
   // S4 — Identify active locked-route shared ride offers.
   public Guid? LockedActiveRideId { get; set; }
   public bool IsSharedTripOffer { get; set; }
+
+  public List<string> CoPassengers { get; set; } = new();
 }
 
 public class RespondMatchRequest

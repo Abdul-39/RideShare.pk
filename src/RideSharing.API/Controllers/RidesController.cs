@@ -86,6 +86,13 @@ public class RidesController : ControllerBase
     return r.Success ? Ok(r) : BadRequest(r);
   }
 
+  [HttpPost("{id:guid}/complete-passenger")]
+  public async Task<IActionResult> CompletePassenger(Guid id, [FromBody] CompleteParticipantLegRequest? body)
+  {
+    var r = await _rides.CompleteParticipantAsync(id, UserId, body?.PassengerUserId);
+    return r.Success ? Ok(r) : BadRequest(r);
+  }
+
   [HttpPost("{id:guid}/cancel")]
   public async Task<IActionResult> Cancel(Guid id, [FromBody] CancelRideRequest? body)
   {

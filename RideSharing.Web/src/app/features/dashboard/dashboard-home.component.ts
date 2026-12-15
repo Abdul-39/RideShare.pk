@@ -36,6 +36,15 @@ interface PlaceSuggestion {
     <p>Here's what's happening with your rides today.</p>
   </header>
 
+  @if (walletBalance() < minRequiredWallet) {
+    <div class="banner err wallet-alert-bar">
+      <span>
+        <strong>Wallet Balance: Rs. {{ walletBalance() | number:'1.0-0' }}</strong> — Minimum <b>Rs. 2,000</b> is required for both drivers and passengers before starting, going online, or booking a ride.
+      </span>
+      <a routerLink="/app/wallet" class="btn green-xs" style="text-decoration:none;">Top Up Wallet →</a>
+    </div>
+  }
+
   <!-- TOP SUMMARY CARDS -->
   <div class="grid" [class.driver-grid]="isDriver()">
     <!-- Card 1: Availability -->
@@ -62,7 +71,7 @@ interface PlaceSuggestion {
           </div>
         } @else {
           <div class="online">Active Commuter</div>
-          <div class="cs">Ready to book daily rides</div>
+          <div class="cs">Wallet: Rs. {{ walletBalance() | number:'1.0-0' }} · <a routerLink="/app/wallet" class="lnk">Top Up</a></div>
         }
       </div>
     </section>
@@ -116,8 +125,11 @@ interface PlaceSuggestion {
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
       </div>
       <div class="c-body">
-        <h3>Rides</h3>
-        <div class="big num">{{ rides().length }} <a routerLink="/app/rides/lifecycle" class="lnk">View →</a></div>
+        <h3>Rides &amp; Wallet</h3>
+        <div class="big num">
+          {{ rides().length }} Rides
+          <a routerLink="/app/wallet" class="lnk">Rs. {{ walletBalance() | number:'1.0-0' }} →</a>
+        </div>
       </div>
     </section>
   </div>
@@ -688,6 +700,14 @@ interface PlaceSuggestion {
 .hello h1 { margin: 0; font-size: 1.32rem; font-weight: 800; letter-spacing: -.02em; }
 .hello p { margin: 0; color: #64748b; font-size: 0.84rem; }
 
+.wallet-alert-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.65rem; width: 100%; }
 .grid.driver-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 1050px) { .grid, .grid.driver-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -712,7 +732,7 @@ h3 { margin: 0; font-size: 0.74rem; font-weight: 700; color: #64748b; text-trans
 .online { font-size: 0.96rem; font-weight: 800; color: #12b76a; line-height: 1.2; }
 .online.off { color: #94a3b8; }
 .big { font-weight: 800; font-size: 0.9rem; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0.1rem; }
-.big.num { font-size: 1.12rem; display: flex; align-items: baseline; justify-content: space-between; gap: 0.3rem; }
+.big.num { font-size: 1.02rem; display: flex; align-items: baseline; justify-content: space-between; gap: 0.3rem; }
 .cs { margin: 0.1rem 0 0; color: #64748b; font-size: 0.72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lnk { font-weight: 700; font-size: 0.74rem; color: #12b76a; text-decoration: none; }
 .lnk:hover { text-decoration: underline; }
@@ -941,7 +961,7 @@ button.rs-switch:disabled { opacity: 0.55 !important; cursor: not-allowed !impor
 .dot.peer { background: #7c3aed; }
 .line-blue { display: inline-block; width: 16px; height: 3px; border-radius: 2px; background: #2563eb; }
 
-.banner { padding: 0.5rem 0.75rem; border-radius: 12px; font-size: 0.78rem; font-weight: 600; margin-bottom: 0.7rem; }
+.banner { padding: 0.55rem 0.75rem; border-radius: 12px; font-size: 0.78rem; font-weight: 600; margin-bottom: 0.7rem; }
 .banner.ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
 .banner.err { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
 .muted { color: #64748b; font-size: 0.76rem; }
@@ -962,6 +982,9 @@ export class DashboardHomeComponent implements OnInit, OnDestroy, AfterViewInit 
 
   @ViewChild('mapEl') mapEl!: ElementRef<HTMLDivElement>;
   @ViewChild('shell') shellEl!: ElementRef<HTMLDivElement>;
+
+  readonly minRequiredWallet = 2000;
+  walletBalance = signal<number>(0);
 
   available = signal(false);
   vehicle = signal<any | null>(null);
@@ -1513,6 +1536,14 @@ export class DashboardHomeComponent implements OnInit, OnDestroy, AfterViewInit 
   }
 
   load(): void {
+    this.http.get<any>(`${this.api}/wallets/me`).subscribe({
+      next: r => {
+        const d = r?.data ?? r;
+        this.walletBalance.set(Number(d?.balance ?? 0));
+      },
+      error: () => {}
+    });
+
     this.http.get<any>(`${this.api}/routes/my`).subscribe({
       next: r => {
         const d = r?.data ?? r;
@@ -1556,15 +1587,25 @@ export class DashboardHomeComponent implements OnInit, OnDestroy, AfterViewInit 
 
   toggleAvail(): void {
     if (!this.isDriver()) return;
-    this.busy.set(true);
     const next = !this.available();
-    this.http.put(`${this.api}/drivers/me/availability`, { isAvailable: next }).subscribe({
-      next: () => { this.available.set(next); this.busy.set(false); },
-      error: () => {
-        this.http.patch(`${this.api}/drivers/me`, { isAvailable: next }).subscribe({
-          next: () => { this.available.set(next); this.busy.set(false); },
-          error: () => this.busy.set(false)
-        });
+    if (next && this.walletBalance() < this.minRequiredWallet) {
+      this.mapErr.set(`Minimum Rs. ${this.minRequiredWallet} wallet balance is required to go Online (Current: Rs. ${this.walletBalance()}).`);
+      return;
+    }
+    this.busy.set(true);
+    this.mapErr.set('');
+    this.http.put<any>(`${this.api}/drivers/me`, { isAvailable: next }).subscribe({
+      next: (r) => {
+        this.busy.set(false);
+        if (r?.success === false) {
+          this.mapErr.set(r.message || 'Could not update availability');
+          return;
+        }
+        this.available.set(next);
+      },
+      error: (e) => {
+        this.busy.set(false);
+        this.mapErr.set(e.error?.message || `Minimum Rs. ${this.minRequiredWallet} wallet balance required to go Online.`);
       }
     });
   }
@@ -1700,6 +1741,11 @@ export class DashboardHomeComponent implements OnInit, OnDestroy, AfterViewInit 
   }
 
   checkMatchesForPlanned(): void {
+    if (this.walletBalance() < this.minRequiredWallet) {
+      this.planErr.set(`Minimum Rs. ${this.minRequiredWallet} wallet balance is required to find or book rides (Current: Rs. ${this.walletBalance()}). Please top up your wallet first.`);
+      return;
+    }
+
     const sla = this.srcLat(), sln = this.srcLng(), dla = this.dstLat(), dln = this.dstLng();
     if (sla == null || sln == null || dla == null || dln == null) return;
 
@@ -1776,6 +1822,11 @@ export class DashboardHomeComponent implements OnInit, OnDestroy, AfterViewInit 
   }
 
   acceptPlanMatch(m: any): void {
+    if (this.walletBalance() < this.minRequiredWallet) {
+      this.planErr.set(`Minimum Rs. ${this.minRequiredWallet} wallet balance is required to book a ride (Current: Rs. ${this.walletBalance()}). Please top up your wallet.`);
+      return;
+    }
+
     const matchId = m.matchId || m.id;
     if (!matchId) { this.planErr.set('Missing match id'); return; }
 
@@ -2164,7 +2215,7 @@ export class DashboardHomeComponent implements OnInit, OnDestroy, AfterViewInit 
   private leafletCarIcon(): any {
     return L.divIcon({
       className: 'rs-car-pin',
-      html: `<div style="width:36px;height:36px;border-radius:50%;background:#16a34a;border:2.5px solid #fff;box-shadow:0 4px 12px rgba(15,23,420.35);display:grid;place-items:center;color:#fff;font-size:11px;font-weight:900;">CAR</div>`,
+      html: `<div style="width:36px;height:36px;border-radius:50%;background:#16a34a;border:2.5px solid #fff;box-shadow:0 4px 12px rgba(15,23,42,0.35);display:grid;place-items:center;color:#fff;font-size:11px;font-weight:900;">CAR</div>`,
       iconSize: [36, 36],
       iconAnchor: [18, 18]
     });

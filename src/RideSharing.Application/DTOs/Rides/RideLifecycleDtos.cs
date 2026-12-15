@@ -16,12 +16,21 @@ public class JoinRideRequest
   public int SeatsNeeded { get; set; } = 1;
 }
 
+public class CompleteParticipantLegRequest
+{
+  public Guid? PassengerUserId { get; set; }
+}
+
 public class RideParticipantDto
 {
   public Guid UserId { get; set; }
   public string FullName { get; set; } = "";
   public string Role { get; set; } = "";
   public bool HasConfirmed { get; set; }
+  public string Status { get; set; } = "Active";
+  public DateTime? CompletedAt { get; set; }
+  public string? PickupAddress { get; set; }
+  public string? DestinationAddress { get; set; }
 }
 
 public class RideHistoryItemDto
@@ -53,6 +62,7 @@ public class RideDto
   // S2 / S3 sharing
   public bool IsRouteLocked { get; set; }
   public string? LockedDestAddress { get; set; }
+  public bool IsSharedTrip { get; set; }
 
   public List<RideParticipantDto> Participants { get; set; } = new();
   public List<RideHistoryItemDto> History { get; set; } = new();

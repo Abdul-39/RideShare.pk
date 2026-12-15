@@ -44,11 +44,20 @@ import { environment } from '../../../environments/environment';
         </div>
       </div>
 
+      <div class="rs-fare-strip">
+        <div>
+          <small>RIDE FARE</small>
+          <strong>Rs. {{ offer.fare }}</strong>
+        </div>
+        <div style="text-align:right;">
+          <small>YOUR NET EARNING (95%)</small>
+          <strong style="color:#15803d;">Rs. {{ offer.driverNet }}</strong>
+        </div>
+      </div>
+
       <div class="rs-meta">
         <span>Seats: <b>{{ offer.seats || 1 }}</b></span>
-        @if (offer.fare) {
-          <span>· Est. Fare: <b>Rs. {{ offer.fare }}</b></span>
-        }
+        <span>· Payment: <b>In-App Wallet / Cash</b></span>
         <span>· Status: <b>{{ offer.statusLabel }}</b></span>
       </div>
 
@@ -107,7 +116,7 @@ h2 { margin: 0; font-size: 1.2rem; font-weight: 800; color: #0f172a; }
 
 .rs-route-box {
   background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px;
-  padding: 0.75rem 0.85rem; margin-bottom: 0.75rem;
+  padding: 0.75rem 0.85rem; margin-bottom: 0.65rem;
 }
 .rs-stop { display: flex; align-items: flex-start; gap: 0.55rem; }
 .rs-stop small { display: block; font-size: 0.65rem; font-weight: 800; color: #64748b; letter-spacing: 0.03em; }
@@ -117,7 +126,15 @@ h2 { margin: 0; font-size: 1.2rem; font-weight: 800; color: #0f172a; }
 .dot.g { background: #16a34a; }
 .dot.d { background: #e11d48; }
 
-.rs-meta { font-size: 0.78rem; color: #475569; margin-bottom: 0.85rem; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.rs-fare-strip {
+  display: flex; justify-content: space-between; align-items: center;
+  background: #ecfdf5; border: 1.5px solid #86efac; border-radius: 12px;
+  padding: 0.6rem 0.85rem; margin-bottom: 0.65rem;
+}
+.rs-fare-strip small { display: block; font-size: 0.64rem; font-weight: 800; color: #047857; }
+.rs-fare-strip strong { font-size: 1.05rem; font-weight: 900; color: #0f172a; }
+
+.rs-meta { font-size: 0.76rem; color: #475569; margin-bottom: 0.85rem; display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .rs-err {
   background: #fff1f2; color: #be123c; border: 1px solid #fecdd3;
   border-radius: 10px; padding: 0.45rem 0.7rem; font-size: 0.78rem; font-weight: 700; margin-bottom: 0.75rem;
@@ -157,10 +174,8 @@ export class IncomingRideModalComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     if (!this.isDriver()) return;
 
-    // 1. Always keep SignalR connected for driver notifications
     void this.signalR.connect().catch(() => {});
 
-    // 2. Listen to any SignalR notification / match / ride event
     const sr: any = this.signalR;
     const streams = [sr.notification$, sr.match$, sr.ride$, sr.rideUpdated$, sr.events$].filter(Boolean);
     for (const st of streams) {
@@ -171,7 +186,6 @@ export class IncomingRideModalComponent implements OnInit, OnDestroy {
       );
     }
 
-    // 3. Immediate check + 4-second real-time fallback poll so driver never misses a booking
     this.checkForNewDriverOffers();
     this.pollTimer = setInterval(() => this.checkForNewDriverOffers(), 4000);
   }
@@ -202,16 +216,17 @@ export class IncomingRideModalComponent implements OnInit, OnDestroy {
   checkForNewDriverOffers(): void {
     if (!this.isDriver() || this.incomingOffer()) return;
 
-    // Check driver's rides for newly Matched / Pending rides where current user is the Driver
     this.http.get<any>(`${this.api}/rides/my`).subscribe({
       next: (res) => {
         const d = res?.data ?? res;
         const list = Array.isArray(d) ? d : d?.items ?? d?.rides ?? [];
-        const myId = String(this.myUserId() || '');
+        const myId = String(this.myUserId() || '').toLowerCase();
 
         const newlyMatched = list.find((r: any) => {
           const st = String(r.status || '');
-          const isDriverOnRide = !myId || String(r.driverUserId || r.driverId || r.driver?.id || myId) === myId;
+          const parts: any[] = r.participants || [];
+          const drvPart = parts.find(p => /driver/i.test(String(p.role)));
+          const isDriverOnRide = !myId || !drvPart || String(drvPart.userId).toLowerCase() === myId;
           const isIncomingStatus = /^(matched|pending|requested|driverassigned)$/i.test(st);
           const key = `ride_${r.id}_${st}`;
           return isDriverOnRide && isIncomingStatus && !this.seenKeys.has(key);
@@ -221,24 +236,33 @@ export class IncomingRideModalComponent implements OnInit, OnDestroy {
           const key = `ride_${newlyMatched.id}_${newlyMatched.status}`;
           this.markSeen(key);
           this.sound.play('matchFound');
+
+          const parts: any[] = newlyMatched.participants || [];
+          const pax = parts.find(p => /passenger/i.test(String(p.role)));
+          const fareVal = Number(newlyMatched.fareAmount ?? newlyMatched.agreedFare ?? newlyMatched.estimatedFare ?? 180) || 180;
+          const driverNet = Math.round(fareVal * 0.95);
+
           this.incomingOffer.set({
             key,
             rideId: newlyMatched.id,
             matchId: newlyMatched.matchId || null,
             passengerName:
+              pax?.fullName ||
               newlyMatched.passengerName ||
-              newlyMatched.passengers?.[0]?.name ||
               'Passenger Commuter',
             sourceAddress:
+              pax?.pickupAddress ||
               newlyMatched.sourceAddress ||
               newlyMatched.route?.sourceAddress ||
               'Pickup Location',
             destinationAddress:
+              pax?.destinationAddress ||
               newlyMatched.destinationAddress ||
               newlyMatched.route?.destinationAddress ||
               'Drop-off Location',
             seats: newlyMatched.seatsBooked || newlyMatched.seats || 1,
-            fare: newlyMatched.agreedFare || newlyMatched.estimatedFare || null,
+            fare: fareVal,
+            driverNet,
             statusLabel: String(newlyMatched.status || 'Matched')
           });
         }
@@ -257,17 +281,13 @@ export class IncomingRideModalComponent implements OnInit, OnDestroy {
     this.err.set('');
 
     if (accept) {
-      // If matchId exists, accept match; otherwise confirm/acknowledge the matched ride and open tracking
       const req$ = offer.matchId
         ? this.http.post(`${this.api}/ride-requests/matches/${offer.matchId}/respond`, { accept: true })
-        : this.http.post(`${this.api}/rides/${offer.rideId}/accept`, {});
+        : this.http.post(`${this.api}/rides/${offer.rideId}/confirm`, {});
 
       req$.subscribe({
         next: () => this.finishAccept(offer.rideId),
-        error: () => {
-          // Even if backend already marked ride Matched on passenger Book, open live ride view directly
-          this.finishAccept(offer.rideId);
-        }
+        error: () => this.finishAccept(offer.rideId)
       });
     } else {
       const decline$ = offer.matchId

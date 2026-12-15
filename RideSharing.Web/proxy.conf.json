@@ -1,11 +1,11 @@
 {
   "/api": {
-    "target": "http://192.168.10.5:5245",
+    "target": "http://192.168.10.9:5245",
     "secure": false,
     "changeOrigin": true
   },
   "/hubs": {
-    "target": "http://192.168.10.5:5245",
+    "target": "http://192.168.10.9:5245",
     "secure": false,
     "changeOrigin": true,
     "ws": true

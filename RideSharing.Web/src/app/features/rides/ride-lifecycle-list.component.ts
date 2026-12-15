@@ -22,9 +22,6 @@ declare const google: any;
   imports: [CommonModule, FormsModule, RouterLink],
   template: `
 <div class="lc-page">
-  <!-- ===================================================================== -->
-  <!-- MODE A: MY RIDES LIST VIEW (WHEN NO SPECIFIC RIDE IS OPENED)          -->
-  <!-- ===================================================================== -->
   @if (!selectedMode()) {
     <header class="list-head">
       <div>
@@ -108,9 +105,14 @@ declare const google: any;
         @for (item of filteredRides(); track item.id) {
           <article class="ride-card" [class.active-card]="!isRideClosed(item)">
             <div class="rc-top">
-              <span class="status-pill" [class.done]="isRideCompleted(item)" [class.canc]="isRideCancelled(item)">
-                {{ formatStatus(item.status) }}
-              </span>
+              <div style="display:flex;gap:.35rem;align-items:center;flex-wrap:wrap;">
+                <span class="status-pill" [class.done]="isRideCompleted(item)" [class.canc]="isRideCancelled(item)">
+                  {{ formatStatus(item.status) }}
+                </span>
+                @if (isItemShared(item)) {
+                  <span class="shared-pill">Shared Ride ({{ itemPassengerCount(item) }} Pax)</span>
+                }
+              </div>
               <span class="rc-id">#{{ String(item.id).slice(0, 8) }}</span>
             </div>
 
@@ -127,11 +129,11 @@ declare const google: any;
 
             <div class="rc-meta">
               <span>
-                {{ isDriver() ? 'Passenger:' : 'Driver:' }}
+                {{ isDriver() ? 'Passenger(s):' : 'Driver:' }}
                 <b>{{ peerDisplayName(item) }}</b>
               </span>
               @if (itemFare(item)) {
-                <span>· <b>{{ itemFare(item) }}</b></span>
+                <span>· Fare: <b>{{ itemFare(item) }}</b></span>
               }
             </div>
 
@@ -146,9 +148,6 @@ declare const google: any;
       </div>
     }
   } @else {
-    <!-- =================================================================== -->
-    <!-- MODE B: MATCHED RIDE LIFECYCLE (TOP HORIZONTAL MAP + LIFECYCLE)     -->
-    <!-- =================================================================== -->
     <div class="detail-nav-bar">
       <button type="button" class="btn-back" (click)="backToList()">
         ← Back to My Rides
@@ -173,7 +172,18 @@ declare const google: any;
         <button type="button" class="btn-soft" (click)="backToList()">Back to My Rides</button>
       </div>
     } @else {
-      <!-- 1. TOP HORIZONTAL REAL-TIME DIRECTIONS & LIVE MOVEMENT MAP -->
+      @if (isSharedTrip()) {
+        <div class="shared-banner">
+          <div class="sb-icon">🤝</div>
+          <div class="sb-text">
+            <strong>Shared Ride Active ({{ passengerParticipants().length }} Passengers · 35% Fare Split Discount)</strong>
+            <span>
+              Fare is distributed across shared passengers based on their route leg. As each passenger is dropped off, their individual shared fare is automatically settled from their wallet.
+            </span>
+          </div>
+        </div>
+      }
+
       <section class="lc-map-card">
         <div class="lc-map-shell" #shell>
           <div #mapEl class="lc-map-root"></div>
@@ -212,7 +222,6 @@ declare const google: any;
         </div>
       </section>
 
-      <!-- 2. RIDE HEADER & TRANSIT PROGRESSION -->
       <section class="glass-card">
         <div class="badge-row">
           <span class="status-pill" [class.done]="isCompleted()" [class.canc]="isCancelled()">
@@ -221,8 +230,8 @@ declare const google: any;
           @if (!isCompleted() && !isCancelled()) {
             <span class="live-tag">• LIVE</span>
           }
-          @if (ride()!.isSharedTrip || ride()!.sharedTripId) {
-            <span class="shared-pill">Shared ride</span>
+          @if (isSharedTrip()) {
+            <span class="shared-pill">Shared Ride ({{ participants().length }} Participants)</span>
           }
         </div>
 
@@ -235,33 +244,70 @@ declare const google: any;
           <div class="prog-label">LIVE COMMUTE TRANSIT PROGRESSION</div>
           <div class="prog-steps">
             <div class="step" [class.done]="stepIndex() > 1" [class.active]="stepIndex() === 1">
-              1. Driver En Route
+1. Driver En Route
             </div>
             <div class="step" [class.done]="stepIndex() > 2" [class.active]="stepIndex() === 2">
-              2. Driver Arrived
+2. Driver Arrived
             </div>
             <div class="step" [class.done]="stepIndex() > 3" [class.active]="stepIndex() === 3">
-              3. In Progress
+3. In Progress
             </div>
             <div class="step" [class.done]="stepIndex() >= 4" [class.active]="stepIndex() === 4">
-              4. Complete Trip
+4. Complete Trip
             </div>
           </div>
         </div>
       </section>
 
-      <!-- 3. PARTICIPANTS & VEHICLE / FARE DETAILS -->
       <div class="two-col">
         <section class="glass-card">
           <div class="sec-title">ON THIS RIDE ({{ participants().length }})</div>
           @for (p of participants(); track p.id || $index) {
-            <div class="person-row">
-              <div class="avatar">{{ initials(p.name) }}</div>
+            <div class="person-row" [class.leg-done]="p.legCompleted">
+              <div class="avatar" [class.drv-av]="p.role === 'Driver'">{{ initials(p.name) }}</div>
               <div class="p-info">
-                <strong>{{ p.name }}</strong>
-                <small>{{ p.role }} {{ p.isYou ? '· You' : '' }} · {{ p.confirmed ? 'Confirmed' : 'Pending Confirm' }}</small>
+                <strong>
+                  {{ p.name }}
+                  @if (p.isYou) { <span class="you-tag">(You)</span> }
+                </strong>
+                <small>
+                  {{ p.role }} ·
+                  @if (p.role === 'Passenger' && p.legCompleted) {
+                    <b style="color:#059669;">Dropped Off / Paid (Rs. {{ perPassengerFare() }})</b>
+                  } @else if (p.role === 'Passenger' && stepIndex() === 3) {
+                    <b style="color:#2563eb;">Onboard · Share: Rs. {{ perPassengerFare() }}</b>
+                  } @else if (p.role === 'Passenger') {
+                    <span>{{ p.confirmed ? 'Confirmed' : 'Pending' }} · Share: Rs. {{ perPassengerFare() }}</span>
+                  } @else {
+                    {{ p.confirmed ? 'Confirmed' : 'Pending Confirm' }}
+                  }
+                </small>
+                @if (p.pickupAddress || p.destinationAddress) {
+                  <small class="leg-route">
+                    {{ p.pickupAddress || 'Pickup' }} → {{ p.destinationAddress || 'Drop-off' }}
+                  </small>
+                }
               </div>
-              <span class="role-badge" [class.drv]="p.role === 'Driver'">{{ p.role }}</span>
+
+              <div class="p-right">
+                <span class="role-badge" [class.drv]="p.role === 'Driver'">{{ p.role }}</span>
+
+                @if (stepIndex() === 3 && p.role === 'Passenger' && !p.legCompleted && (isDriver() || p.isYou)) {
+                  <button
+                    type="button"
+                    class="btn-leg-done"
+                    (click)="completePassengerLeg(p.id, p.name)"
+                    [disabled]="actionBusy()">
+                    {{ isDriver() ? 'Drop Off & Settle' : 'Complete My Ride' }}
+                  </button>
+                }
+
+                @if (p.role === 'Passenger' && p.legCompleted && p.isYou) {
+                  <a routerLink="/app/payments" [queryParams]="{ rideId: rideId }" class="btn-pay-chip">
+                    Receipt / Pay →
+                  </a>
+                }
+              </div>
             </div>
           }
         </section>
@@ -273,12 +319,18 @@ declare const google: any;
             <strong>{{ vehicleText() }}</strong>
           </div>
           <div class="kv">
-            <span>Agreed fare</span>
+            <span>Fare</span>
             <strong>{{ fareText() }}</strong>
           </div>
+          @if (isSharedTrip()) {
+            <div class="kv">
+              <span>Per-passenger share</span>
+              <strong style="color:#059669;">Rs. {{ perPassengerFare() }} each (35% OFF)</strong>
+            </div>
+          }
           <div class="kv">
             <span>Payment</span>
-            <strong>{{ ride()!.paymentMethod || 'Cash / Wallet' }}</strong>
+            <strong>{{ ride()!.paymentMethod || 'In-App Wallet / Cash' }}</strong>
           </div>
           <div class="kv">
             <span>Locked dest</span>
@@ -287,7 +339,6 @@ declare const google: any;
         </section>
       </div>
 
-      <!-- 4. ACTIONS -->
       <section class="glass-card">
         <div class="sec-title">Actions</div>
 
@@ -300,7 +351,6 @@ declare const google: any;
         @if (msg()) { <div class="banner ok">{{ msg() }}</div> }
         @if (err()) { <div class="banner err">{{ err() }}</div> }
 
-        <!-- PASSENGER CONFIRMATION BUTTON WHEN RIDE IS IN MATCHED STATE -->
         @if (!isDriver() && isMatchedOnly() && !isCompleted() && !isCancelled()) {
           <div class="driver-controls">
             <button type="button" class="btn-green" (click)="confirmRide()" [disabled]="actionBusy()">
@@ -328,7 +378,7 @@ declare const google: any;
             }
             @if (stepIndex() === 3) {
               <button type="button" class="btn-green" (click)="completeRide()" [disabled]="actionBusy()">
-                {{ actionBusy() ? 'Completing…' : 'Complete Trip' }}
+                {{ actionBusy() ? 'Completing…' : (activePassengerCount() > 1 ? 'Complete All & End Trip' : 'Complete Trip') }}
               </button>
             }
           </div>
@@ -338,21 +388,73 @@ declare const google: any;
           <a [routerLink]="['/app/chat']" [queryParams]="{ rideId: rideId }" class="btn-soft">
             Ride Chat
           </a>
+          <a [routerLink]="['/app/payments']" [queryParams]="{ rideId: rideId }" class="btn-soft">
+            Payments &amp; Wallet
+          </a>
           <button
             type="button"
             class="btn-sos"
             [class.ringing]="sosActive()"
-            (click)="triggerInlineSos()"
+            (click)="openSosModal()"
             [disabled]="sosBusy()">
             {{ sosBusy() ? 'Sending SOS…' : 'Trigger SOS' }}
           </button>
-          @if (!isCompleted() && !isCancelled()) {
+
+          @if (canCancelRide()) {
             <button type="button" class="btn-soft" (click)="cancelRide()" [disabled]="actionBusy()">
               Cancel
             </button>
           }
         </div>
       </section>
+
+      @if (showSosModal()) {
+        <div class="sos-modal-backdrop" (click)="closeSosModal()">
+          <div class="sos-modal-card" (click)="$event.stopPropagation()">
+            <div class="sos-modal-head">
+              <h3>🚨 Trigger Emergency SOS</h3>
+              <button type="button" class="sos-close" (click)="closeSosModal()">✕</button>
+            </div>
+            <p class="sos-modal-sub">
+              Your live GPS location, ride details, and reason will be immediately sent to ride participants and the Admin Safety Desk.
+            </p>
+
+            <div class="sos-presets">
+              @for (preset of sosPresets; track preset) {
+                <button
+                  type="button"
+                  class="preset-chip"
+                  [class.selected]="sosReason() === preset"
+                  (click)="sosReason.set(preset)">
+                  {{ preset }}
+                </button>
+              }
+            </div>
+
+            <label class="sos-field">
+              <span>Describe what happened (required)</span>
+              <textarea
+                rows="3"
+                [ngModel]="sosReason()"
+                (ngModelChange)="sosReason.set($event)"
+                placeholder="Explain why you are triggering SOS…"></textarea>
+            </label>
+
+            @if (sosModalError()) {
+              <div class="banner err" style="margin-bottom:0.5rem;">{{ sosModalError() }}</div>
+            }
+
+            <div class="sos-modal-actions">
+              <button type="button" class="btn-soft" (click)="closeSosModal()" [disabled]="sosBusy()">
+                Cancel
+              </button>
+              <button type="button" class="btn-sos" (click)="submitSosWithReason()" [disabled]="sosBusy()">
+                {{ sosBusy() ? 'Sending SOS…' : '🚨 Send SOS Alert Now' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      }
     }
   }
 </div>
@@ -364,6 +466,16 @@ declare const google: any;
 .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.65rem; }
 .list-head h1 { margin: 0; font-size: 1.32rem; font-weight: 800; color: #0f172a; }
 .list-head p { margin: 0.15rem 0 0; font-size: 0.84rem; color: #64748b; }
+
+.shared-banner {
+  display: flex; align-items: flex-start; gap: 0.75rem;
+  background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);
+  border: 1.5px solid #a78bfa; border-radius: 16px; padding: 0.85rem 1rem;
+  color: #4c1d95; box-shadow: 0 6px 18px rgba(124, 58, 237, 0.10);
+}
+.sb-icon { font-size: 1.35rem; line-height: 1.2; }
+.sb-text { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; }
+.sb-text strong { font-size: 0.9rem; font-weight: 800; color: #5b21b6; }
 
 .corridor-banner {
   background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 55%, #ffffff 100%);
@@ -511,17 +623,32 @@ declare const google: any;
 
 .sec-title { font-size: 0.75rem; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 0.7rem; }
 
-.person-row { display: flex; align-items: center; gap: 0.7rem; padding: 0.45rem 0; border-bottom: 1px solid #f1f5f9; }
+.person-row { display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0; border-bottom: 1px solid #f1f5f9; }
 .person-row:last-child { border-bottom: none; }
+.person-row.leg-done { opacity: 0.88; }
 .avatar {
   width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
   font-weight: 800; font-size: 0.85rem; color: #fff; background: linear-gradient(145deg, #22c55e, #16a34a);
 }
-.p-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.avatar.drv-av { background: linear-gradient(145deg, #3b82f6, #1d4ed8); }
+.p-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .p-info strong { font-size: 0.9rem; color: #0f172a; }
+.you-tag { font-size: 0.75rem; color: #059669; font-weight: 800; }
 .p-info small { font-size: 0.76rem; color: #64748b; }
+.leg-route { font-size: 0.72rem; color: #475569; }
+.p-right { display: flex; flex-direction: column; align-items: flex-end; gap: 0.35rem; flex-shrink: 0; }
 .role-badge { padding: 0.22rem 0.6rem; border-radius: 999px; font-size: 0.72rem; font-weight: 800; background: #dcfce7; color: #15803d; }
 .role-badge.drv { background: #dbeafe; color: #1d4ed8; }
+.btn-leg-done {
+  padding: 0.28rem 0.65rem; border-radius: 999px; border: none;
+  background: #0d9f6e; color: #fff; font-size: 0.7rem; font-weight: 800; cursor: pointer;
+}
+.btn-leg-done:hover:not(:disabled) { background: #047857; }
+.btn-leg-done:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn-pay-chip {
+  padding: 0.24rem 0.6rem; border-radius: 999px; background: #ecfdf5;
+  border: 1px solid #86efac; color: #047857; font-size: 0.68rem; font-weight: 800; text-decoration: none;
+}
 
 .kv {
   display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem;
@@ -581,6 +708,39 @@ declare const google: any;
 }
 .muted { color: #64748b; font-size: 0.84rem; }
 .err { color: #be123c; font-size: 0.84rem; font-weight: 700; }
+
+.sos-modal-backdrop {
+  position: fixed; inset: 0; z-index: 2000;
+  background: rgba(15, 23, 42, 0.58); backdrop-filter: blur(4px);
+  display: grid; place-items: center; padding: 1rem;
+}
+.sos-modal-card {
+  width: 100%; max-width: 480px; background: #ffffff;
+  border-radius: 20px; border: 2px solid #fda4af;
+  padding: 1.15rem 1.25rem; box-shadow: 0 24px 48px rgba(15, 23, 42, 0.25);
+  display: flex; flex-direction: column; gap: 0.75rem;
+}
+.sos-modal-head { display: flex; justify-content: space-between; align-items: center; }
+.sos-modal-head h3 { margin: 0; font-size: 1.08rem; font-weight: 900; color: #be123c; }
+.sos-close {
+  border: none; background: #f1f5f9; border-radius: 999px; width: 30px; height: 30px;
+  font-weight: 800; cursor: pointer;
+}
+.sos-modal-sub { margin: 0; font-size: 0.8rem; color: #475569; line-height: 1.4; }
+.sos-presets { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.preset-chip {
+  padding: 0.35rem 0.7rem; border-radius: 999px; font-size: 0.74rem; font-weight: 700;
+  border: 1px solid #fecdd3; background: #fff1f2; color: #9f1239; cursor: pointer;
+}
+.preset-chip.selected { background: #e11d48; color: #fff; border-color: #e11d48; }
+.sos-field { display: flex; flex-direction: column; gap: 0.3rem; }
+.sos-field span { font-size: 0.78rem; font-weight: 800; color: #0f172a; }
+.sos-field textarea {
+  width: 100%; border-radius: 12px; border: 1.5px solid #cbd5e1;
+  padding: 0.6rem 0.75rem; font-family: inherit; font-size: 0.84rem; resize: vertical;
+}
+.sos-field textarea:focus { outline: none; border-color: #e11d48; }
+.sos-modal-actions { display: flex; justify-content: flex-end; gap: 0.55rem; margin-top: 0.2rem; }
   `]
 })
 export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewInit {
@@ -613,6 +773,17 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
   sosBanner = signal('');
   msg = signal('');
   err = signal('');
+
+  showSosModal = signal(false);
+  sosReason = signal('');
+  sosModalError = signal('');
+  readonly sosPresets = [
+    'Driver deviated from route',
+    'Unsafe / reckless driving',
+    'Harassment or inappropriate behavior',
+    'Vehicle breakdown / accident',
+    'Medical emergency'
+  ];
 
   mapProvider = signal<'google' | 'leaflet'>('leaflet');
   liveSharing = signal(false);
@@ -779,12 +950,28 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
     void this.router.navigate(['/app/rides/lifecycle', newId]);
   }
 
-  /* ========================================================================= */
-  /* IN-PAGE SOS ALERT WITH SOUND (STAYS ON RIDE LIFECYCLE, NO NAVIGATION)     */
-  /* ========================================================================= */
-  triggerInlineSos(): void {
+  openSosModal(): void {
+    this.sosReason.set('');
+    this.sosModalError.set('');
+    this.showSosModal.set(true);
+  }
+
+  closeSosModal(): void {
     if (this.sosBusy()) return;
+    this.showSosModal.set(false);
+    this.sosModalError.set('');
+  }
+
+  submitSosWithReason(): void {
+    const reasonText = this.sosReason().trim();
+    if (!reasonText) {
+      this.sosModalError.set('Please select or write a reason for triggering SOS.');
+      return;
+    }
+    if (this.sosBusy()) return;
+
     this.sosBusy.set(true);
+    this.sosModalError.set('');
     this.sosActive.set(true);
     this.playSosAlarmSound();
 
@@ -796,29 +983,20 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
       rideId: this.rideId,
       latitude: lat,
       longitude: lng,
-      reason: `Emergency SOS triggered by ${roleLabel} during active ride`
+      note: reasonText
     };
 
-    this.http.post(`${this.api}/safety/sos`, payload).subscribe({
+    this.http.post<any>(`${this.api}/safety/sos`, payload).subscribe({
       next: () => {
         this.sosBusy.set(false);
-        this.sosBanner.set(`SOS Emergency Alert sent by ${roleLabel}! Live GPS (${lat.toFixed(4)}, ${lng.toFixed(4)}) shared.`);
-        setTimeout(() => this.sosActive.set(false), 5000);
+        this.showSosModal.set(false);
+        this.sosBanner.set(`SOS Emergency Alert sent by ${roleLabel} ("${reasonText}")! Admin & ride participants notified.`);
+        setTimeout(() => this.sosActive.set(false), 6000);
       },
-      error: () => {
-        // Fallback endpoint if route is /sos
-        this.http.post(`${this.api}/sos`, payload).subscribe({
-          next: () => {
-            this.sosBusy.set(false);
-            this.sosBanner.set(`SOS Emergency Alert sent by ${roleLabel}! Live GPS (${lat.toFixed(4)}, ${lng.toFixed(4)}) shared.`);
-            setTimeout(() => this.sosActive.set(false), 5000);
-          },
-          error: () => {
-            this.sosBusy.set(false);
-            this.sosBanner.set(`SOS Alarm triggered locally by ${roleLabel} at (${lat.toFixed(4)}, ${lng.toFixed(4)}).`);
-            setTimeout(() => this.sosActive.set(false), 5000);
-          }
-        });
+      error: (e) => {
+        this.sosBusy.set(false);
+        this.sosActive.set(false);
+        this.sosModalError.set(e?.error?.message || 'Failed to send SOS alert. Please try again.');
       }
     });
   }
@@ -831,7 +1009,7 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
       } else if (typeof snd.play === 'function') {
         snd.play('sos');
       }
-    } catch { /* fallback to Web Audio siren below */ }
+    } catch { }
 
     try {
       const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
@@ -851,7 +1029,7 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
         osc.start(now + idx * 0.16);
         osc.stop(now + (idx + 1) * 0.16);
       });
-    } catch { /* ignore if blocked */ }
+    } catch { }
   }
 
   private loadMyRoutes(): void {
@@ -899,25 +1077,42 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
     return this.isRideCompleted(item) || this.isRideCancelled(item);
   }
 
+  isItemShared(item: any): boolean {
+    const parts: any[] = item?.participants || item?.Participants || [];
+    const paxCount = parts.filter(p => /passenger/i.test(String(p.role ?? p.Role))).length;
+    return !!(item?.isSharedTrip || paxCount > 1);
+  }
+
+  itemPassengerCount(item: any): number {
+    const parts: any[] = item?.participants || item?.Participants || [];
+    return parts.filter(p => /passenger/i.test(String(p.role ?? p.Role))).length || 1;
+  }
+
   formatStatus(status: any): string {
     const raw = String(status || 'Scheduled');
     return raw.replace(/([a-z])([A-Z])/g, '$1 $2');
   }
 
   peerDisplayName(item: any): string {
+    const parts: any[] = item?.participants || item?.Participants || [];
     if (this.isDriver()) {
-      if (Array.isArray(item.passengers) && item.passengers.length) {
-        const p = item.passengers[0];
-        return p.name || p.fullName || `${p.firstName || ''} ${p.lastName || ''}`.trim() || 'Commuter';
-      }
-      return item.passengerName || item.riderName || item.passenger?.fullName || `${item.passenger?.firstName || ''} ${item.passenger?.lastName || ''}`.trim() || 'Commuter';
+      const paxList = parts
+        .filter(p => /passenger/i.test(String(p.role ?? p.Role)))
+        .map(p => (p.fullName || p.FullName || p.name || '').trim())
+        .filter(Boolean);
+      if (paxList.length) return paxList.join(', ');
+      return item.passengerName || 'Commuter';
     }
-    return item.driverName || item.driver?.fullName || `${item.driver?.firstName || ''} ${item.driver?.lastName || ''}`.trim() || 'Assigned Driver';
+    const drv = parts.find(p => /driver/i.test(String(p.role ?? p.Role)));
+    if (drv) {
+      return (drv.fullName || drv.FullName || drv.name || '').trim() || 'Assigned Driver';
+    }
+    return item.driverName || 'Assigned Driver';
   }
 
   itemFare(item: any): string {
-    const f = item?.agreedFare ?? item?.fare ?? item?.estimatedFare;
-    return f != null && Number(f) > 0 ? `Rs. ${f}` : '';
+    const f = Number(item?.fareAmount ?? item?.agreedFare ?? item?.fare ?? item?.estimatedFare ?? 0);
+    return f > 0 ? `Rs. ${Math.round(f)}` : 'Rs. 180';
   }
 
   formatRideDate(item: any): string {
@@ -930,10 +1125,13 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
 
   isDriver(): boolean {
     const r = this.ride();
-    const myId = this.myUserId();
-    if (r && myId) {
-      const drvId = r.driverUserId || r.driverId || r.driver?.userId || r.driver?.id;
-      if (drvId && String(drvId) === String(myId)) return true;
+    const myId = String(this.myUserId() || '').toLowerCase();
+    const parts: any[] = r?.participants || r?.Participants || [];
+    if (myId && parts.length) {
+      const mine = parts.find(p => String(p.userId ?? p.UserId).toLowerCase() === myId);
+      if (mine) {
+        return /driver|1/i.test(String(mine.role ?? mine.Role));
+      }
     }
     const a: any = this.auth;
     const roles: string[] = a.roles?.() ?? a.currentUser?.()?.roles ?? a.user?.()?.roles ?? [];
@@ -991,15 +1189,51 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
     return /cancel/i.test(String(this.ride()?.status || ''));
   }
 
+  canCancelRide(): boolean {
+    const st = String(this.ride()?.status || '').toLowerCase();
+    return !['inprogress', 'completed', 'cancelled', 'canceled'].includes(st);
+  }
+
+  isSharedTrip(): boolean {
+    return !!(this.ride()?.isSharedTrip || this.passengerParticipants().length > 1);
+  }
+
+  passengerParticipants() {
+    return this.participants().filter(p => p.role === 'Passenger');
+  }
+
+  activePassengerCount(): number {
+    return this.passengerParticipants().filter(p => !p.legCompleted).length;
+  }
+
   vehicleText(): string {
-    const v = this.ride()?.vehicle || this.ride()?.driverVehicle;
-    if (!v) return this.ride()?.vehicleModel || 'Assigned Vehicle';
+    const r = this.ride();
+    if (r?.vehicleInfo) return r.vehicleInfo;
+    const v = r?.vehicle || r?.driverVehicle;
+    if (!v) return r?.vehicleModel || 'Assigned Vehicle';
     return `${v.make || ''} ${v.model || ''} ${v.year || ''}`.trim();
   }
 
+  totalFareNumeric(): number {
+    const r = this.ride();
+    const apiFare = Number(r?.fareAmount ?? r?.agreedFare ?? r?.fare ?? r?.estimatedFare ?? 0);
+    if (apiFare > 0) return Math.round(apiFare);
+
+    const km = this.totalRouteKm() > 0 ? this.totalRouteKm() : 8;
+    const solo = Math.max(100, Math.round(50 + km * 18));
+    const paxCount = Math.max(1, this.passengerParticipants().length);
+    return paxCount > 1 ? Math.round(solo * 0.65 * paxCount) : solo;
+  }
+
+  perPassengerFare(): number {
+    const total = this.totalFareNumeric();
+    const paxCount = Math.max(1, this.passengerParticipants().length);
+    return Math.round(total / paxCount);
+  }
+
   fareText(): string {
-    const f = this.ride()?.agreedFare ?? this.ride()?.fare ?? this.ride()?.estimatedFare;
-    return f != null && Number(f) > 0 ? `Rs. ${f}` : 'Rs. —';
+    const total = this.totalFareNumeric();
+    return `Rs. ${total}`;
   }
 
   initials(name: string): string {
@@ -1011,46 +1245,50 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
       .join('');
   }
 
-  participants(): { id: string; name: string; role: 'Driver' | 'Passenger'; isYou: boolean; confirmed: boolean }[] {
+  participants(): {
+    id: string;
+    name: string;
+    role: 'Driver' | 'Passenger';
+    isYou: boolean;
+    confirmed: boolean;
+    legCompleted: boolean;
+    pickupAddress?: string;
+    destinationAddress?: string;
+  }[] {
     const r = this.ride();
     if (!r) return [];
-    const myId = this.myUserId();
-    const list: { id: string; name: string; role: 'Driver' | 'Passenger'; isYou: boolean; confirmed: boolean }[] = [];
+    const myId = String(this.myUserId() || '').toLowerCase();
+    const apiParts: any[] = r.participants || r.Participants || [];
 
-    const drvId = String(r.driverUserId || r.driverId || r.driver?.id || 'drv');
-    const drvName = r.driverName || `${r.driver?.firstName || ''} ${r.driver?.lastName || ''}`.trim() || 'Driver';
-    list.push({
-      id: drvId,
-      name: drvName,
-      role: 'Driver',
-      isYou: !!myId && drvId === String(myId),
-      confirmed: r.driverConfirmed !== false
-    });
+    if (apiParts.length > 0) {
+      const sorted = [...apiParts].sort((a, b) => {
+        const aDrv = /driver|1/i.test(String(a.role ?? a.Role)) ? 0 : 1;
+        const bDrv = /driver|1/i.test(String(b.role ?? b.Role)) ? 0 : 1;
+        return aDrv - bDrv;
+      });
 
-    if (Array.isArray(r.passengers) && r.passengers.length) {
-      for (const p of r.passengers) {
-        const pid = String(p.userId || p.passengerId || p.id || Math.random());
-        const pname = p.name || `${p.firstName || ''} ${p.lastName || ''}`.trim() || 'Passenger';
-        list.push({
+      return sorted.map(p => {
+        const pid = String(p.userId ?? p.UserId ?? '');
+        const isDrv = /driver|1/i.test(String(p.role ?? p.Role));
+        const name = (p.fullName || p.FullName || p.name || '').trim()
+          || [p.firstName, p.lastName].filter(Boolean).join(' ').trim()
+          || (isDrv ? 'Driver' : 'Passenger');
+        const legStatus = String(p.status ?? p.Status ?? 'Active').toLowerCase();
+
+        return {
           id: pid,
-          name: pname,
-          role: 'Passenger',
-          isYou: !!myId && pid === String(myId),
-          confirmed: p.isConfirmed ?? p.confirmed ?? r.passengerConfirmed ?? !this.isMatchedOnly()
-        });
-      }
-    } else {
-      const paxId = String(r.passengerUserId || r.passengerId || 'pax');
-      const paxName = r.passengerName || `${r.passenger?.firstName || ''} ${r.passenger?.lastName || ''}`.trim() || 'Passenger';
-      list.push({
-        id: paxId,
-        name: paxName,
-        role: 'Passenger',
-        isYou: !!myId && paxId === String(myId),
-        confirmed: r.passengerConfirmed ?? !this.isMatchedOnly()
+          name,
+          role: isDrv ? 'Driver' : 'Passenger',
+          isYou: !!myId && pid.toLowerCase() === myId,
+          confirmed: !!(p.hasConfirmed ?? p.HasConfirmed),
+          legCompleted: legStatus === 'completed',
+          pickupAddress: p.pickupAddress || p.PickupAddress || undefined,
+          destinationAddress: p.destinationAddress || p.DestinationAddress || undefined
+        };
       });
     }
-    return list;
+
+    return [];
   }
 
   private numOrNull(v: any): number | null {
@@ -1066,19 +1304,10 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
     const r = this.ride();
     if (!r) return { srcLat: null, srcLng: null, dstLat: null, dstLng: null };
 
-    const pax0 = Array.isArray(r.passengers) ? r.passengers[0] : null;
-    const srcLat = this.numOrNull(
-      r.sourceLatitude ?? r.pickupLatitude ?? r.route?.sourceLatitude ?? pax0?.pickupLatitude ?? pax0?.sourceLatitude
-    );
-    const srcLng = this.numOrNull(
-      r.sourceLongitude ?? r.pickupLongitude ?? r.route?.sourceLongitude ?? pax0?.pickupLongitude ?? pax0?.sourceLongitude
-    );
-    const dstLat = this.numOrNull(
-      r.destinationLatitude ?? r.dropoffLatitude ?? r.route?.destinationLatitude ?? pax0?.dropoffLatitude ?? pax0?.destinationLatitude
-    );
-    const dstLng = this.numOrNull(
-      r.destinationLongitude ?? r.dropoffLongitude ?? r.route?.destinationLongitude ?? pax0?.dropoffLongitude ?? pax0?.destinationLongitude
-    );
+    const srcLat = this.numOrNull(r.sourceLatitude ?? r.pickupLatitude ?? r.route?.sourceLatitude);
+    const srcLng = this.numOrNull(r.sourceLongitude ?? r.pickupLongitude ?? r.route?.sourceLongitude);
+    const dstLat = this.numOrNull(r.destinationLatitude ?? r.dropoffLatitude ?? r.route?.destinationLatitude);
+    const dstLng = this.numOrNull(r.destinationLongitude ?? r.dropoffLongitude ?? r.route?.destinationLongitude);
 
     return { srcLat, srcLng, dstLat, dstLng };
   }
@@ -1089,12 +1318,11 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
   } {
     const r = this.ride();
     const { srcLat, srcLng } = this.resolvedEndpoints();
-    const pax0 = Array.isArray(r?.passengers) ? r.passengers[0] : null;
 
     const apiDrvLat = this.numOrNull(r?.driverLatitude ?? r?.driverCurrentLatitude ?? r?.driver?.latitude);
     const apiDrvLng = this.numOrNull(r?.driverLongitude ?? r?.driverCurrentLongitude ?? r?.driver?.longitude);
-    const apiPaxLat = this.numOrNull(r?.passengerLatitude ?? r?.passengerCurrentLatitude ?? pax0?.latitude ?? srcLat);
-    const apiPaxLng = this.numOrNull(r?.passengerLongitude ?? r?.passengerCurrentLongitude ?? pax0?.longitude ?? srcLng);
+    const apiPaxLat = this.numOrNull(r?.passengerLatitude ?? r?.passengerCurrentLatitude ?? srcLat);
+    const apiPaxLng = this.numOrNull(r?.passengerLongitude ?? r?.passengerCurrentLongitude ?? srcLng);
 
     if (this.isDriver()) {
       const drvLat = this.myLat() ?? apiDrvLat ?? srcLat;
@@ -1175,9 +1403,7 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
             this.ride.set(updatedArr);
             currentStatus = String(updatedArr.status).toLowerCase();
           }
-        } catch {
-          // Ignore if backend allows Confirmed -> DriverArrived directly
-        }
+        } catch { }
       }
 
       await firstValueFrom(this.http.post(`${this.api}/rides/${this.rideId}/driver-arrived`, {}));
@@ -1196,11 +1422,24 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
     this.postLifecycleAction('start', {}, 'Trip started', 'rideStart');
   }
 
+  completePassengerLeg(passengerUserId: string, passengerName: string): void {
+    this.postLifecycleAction(
+      'complete-passenger',
+      { passengerUserId },
+      `${passengerName} dropped off & shared fare settled!`,
+      'rideConfirm'
+    );
+  }
+
   completeRide(): void {
-    this.postLifecycleAction('complete', {}, 'Trip completed', 'rideConfirm');
+    this.postLifecycleAction('complete', {}, 'Trip completed & fare settled!', 'rideConfirm');
   }
 
   cancelRide(): void {
+    if (!this.canCancelRide()) {
+      this.err.set('Ride cannot be cancelled once it has started.');
+      return;
+    }
     this.postLifecycleAction('cancel', { reason: null }, 'Ride cancelled', 'rideCancel');
   }
 
@@ -1214,11 +1453,14 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
     this.err.set('');
     this.msg.set('');
 
-    this.http.post(`${this.api}/rides/${this.rideId}/${endpoint}`, body).subscribe({
-      next: () => {
+    this.http.post<any>(`${this.api}/rides/${this.rideId}/${endpoint}`, body).subscribe({
+      next: (res) => {
         this.actionBusy.set(false);
         if (soundName) this.sound.play(soundName);
-        this.msg.set(successMsg);
+        this.msg.set(res?.message || successMsg);
+        if (res?.data) {
+          this.ride.set(res.data);
+        }
         this.loadRide();
       },
       error: (e) => {
@@ -1254,7 +1496,7 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
           this.redraw();
         })
       );
-    } catch { /* hub optional */ }
+    } catch { }
 
     if (!this.isCompleted() && !this.isCancelled()) {
       const savedLat = this.locState.lat();
@@ -1318,14 +1560,14 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
           },
           error: () => {}
         });
-      }, 10000);
+      }, 6000);
     }
   }
 
   private async pushMyGps(): Promise<void> {
     const la = this.myLat(), ln = this.myLng();
     if (!this.rideId || la == null || ln == null) return;
-    try { await this.signalR.sendLocation(this.rideId, la, ln, 20); } catch { /* */ }
+    try { await this.signalR.sendLocation(this.rideId, la, ln, 20); } catch { }
   }
 
   private getGoogleApiKey(): string {
@@ -1399,9 +1641,9 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
     if (shell && typeof ResizeObserver !== 'undefined' && !this.resizeObs) {
       this.resizeObs = new ResizeObserver(() => {
         if (this.mapProvider() === 'google' && this.gMap) {
-          try { google.maps.event.trigger(this.gMap, 'resize'); } catch { /* */ }
+          try { google.maps.event.trigger(this.gMap, 'resize'); } catch { }
         } else if (this.lMap) {
-          try { this.lMap.invalidateSize(); } catch { /* */ }
+          try { this.lMap.invalidateSize(); } catch { }
         }
       });
       this.resizeObs.observe(shell);
@@ -1441,7 +1683,7 @@ export class RideLifecycleListComponent implements OnInit, OnDestroy, AfterViewI
           this.redraw();
           return;
         }
-      } catch { /* try next */ }
+      } catch { }
     }
 
     this.routeCoords = [[srcLat, srcLng], [dstLat, dstLng]];

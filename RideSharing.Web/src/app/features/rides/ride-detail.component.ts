@@ -44,8 +44,8 @@ import {
               @if (realtimeConnected()) {
                 <span class="chip live">● LIVE</span>
               }
-              @if (ride()!.isRouteLocked) {
-                <span class="chip share">Shared ride</span>
+              @if (isSharedTrip()) {
+                <span class="chip share">Shared Ride ({{ people().length }} Participants)</span>
               }
             </div>
             <h1>{{ src() }} → {{ dst() }}</h1>
@@ -60,6 +60,13 @@ import {
             </div>
           }
         </header>
+
+        @if (isSharedTrip()) {
+          <div class="shared-alert">
+            <strong>🤝 Shared Ride Active</strong>
+            <p>Multiple passengers are sharing this ride. Individual passengers can be marked dropped off as they reach their destinations while the remaining ride continues.</p>
+          </div>
+        }
 
         @if (realtimeMessage()) {
           <div class="realtime-alert">
@@ -104,10 +111,22 @@ import {
                     <p class="muted">
                       {{ p.roleLabel }}
                       @if (p.isMe) { · You }
-                      @if (p.hasConfirmed) { · Confirmed }
+                      @if (!p.isDriver && p.legCompleted) { · Dropped Off / Completed }
+                      @else if (p.hasConfirmed) { · Confirmed }
                     </p>
                   </div>
-                  <span class="role-tag" [class.drv]="p.isDriver">{{ p.roleLabel }}</span>
+                  <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+                    <span class="role-tag" [class.drv]="p.isDriver">{{ p.roleLabel }}</span>
+                    @if (status() === 'inprogress' && !p.isDriver && !p.legCompleted && (isDriver() || p.isMe)) {
+                      <button
+                        type="button"
+                        class="leg-btn"
+                        (click)="completePassengerLeg(p.userId, p.name)"
+                        [disabled]="busy()">
+                        {{ isDriver() ? 'Drop Off' : 'Complete My Ride' }}
+                      </button>
+                    }
+                  </div>
                 </li>
               }
             </ul>
@@ -249,6 +268,16 @@ import {
       max-width: 40rem;
     }
     .sub { margin: 0.25rem 0 0; color: #64748b; font-size: 0.88rem; }
+    .shared-alert {
+      background: #f5f3ff;
+      border: 1px solid #c4b5fd;
+      border-radius: 14px;
+      padding: 0.8rem 1rem;
+      margin-bottom: 0.85rem;
+      color: #4c1d95;
+    }
+    .shared-alert strong { font-size: 0.9rem; }
+    .shared-alert p { margin: 0.25rem 0 0; font-size: 0.82rem; }
     .otp-box {
       background: #fff8db;
       border: 1px solid #f5d76e;
@@ -341,6 +370,16 @@ import {
       white-space: nowrap;
     }
     .role-tag.drv { background: #dbeafe; color: #1d4ed8; }
+    .leg-btn {
+      font-size: 0.7rem;
+      font-weight: 800;
+      padding: 0.25rem 0.6rem;
+      border-radius: 999px;
+      border: none;
+      background: #0d9f6e;
+      color: #fff;
+      cursor: pointer;
+    }
     .rows { display: flex; flex-direction: column; gap: 0.4rem; }
     .rows > div {
       display: flex;
@@ -475,7 +514,11 @@ export class RideDetailComponent implements OnInit, OnDestroy {
     void this.stopRealtime();
   }
 
-  /** All participants from API — driver + every passenger */
+  isSharedTrip(): boolean {
+    const pax = this.people().filter(p => !p.isDriver);
+    return !!(this.ride()?.isSharedTrip || pax.length > 1);
+  }
+
   people(): Array<{
     userId: string;
     name: string;
@@ -484,6 +527,7 @@ export class RideDetailComponent implements OnInit, OnDestroy {
     isDriver: boolean;
     isMe: boolean;
     hasConfirmed: boolean;
+    legCompleted: boolean;
   }> {
     const r = this.ride();
     const parts: any[] = r?.participants || r?.Participants || [];
@@ -504,6 +548,7 @@ export class RideDetailComponent implements OnInit, OnDestroy {
           .slice(0, 2)
           .map((s: string) => s[0]?.toUpperCase() || '')
           .join('') || (isDriver ? 'D' : 'P');
+      const legStatus = String(p.status ?? p.Status ?? 'Active').toLowerCase();
 
       return {
         userId,
@@ -512,7 +557,8 @@ export class RideDetailComponent implements OnInit, OnDestroy {
         roleLabel: isDriver ? 'Driver' : 'Passenger',
         isDriver,
         isMe: !!me && userId.toLowerCase() === me,
-        hasConfirmed: !!(p.hasConfirmed ?? p.HasConfirmed)
+        hasConfirmed: !!(p.hasConfirmed ?? p.HasConfirmed),
+        legCompleted: legStatus === 'completed'
       };
     });
   }
@@ -647,7 +693,6 @@ export class RideDetailComponent implements OnInit, OnDestroy {
     const norm = status.toLowerCase().replace(/\s/g, '');
     if (norm && norm !== prevStatus) {
       if (!this.isDriver()) {
-        // Passenger-only voice & tone alerts (Driver arriving stays silent)
         if (norm === 'confirmed') {
           this.sound.play('rideConfirm');
         } else if (norm === 'driverarrived') {
@@ -658,7 +703,6 @@ export class RideDetailComponent implements OnInit, OnDestroy {
           this.sound.play('rideCancel');
         }
       } else {
-        // Driver: silent on confirm/arriving/arrived/start; play cancel sound ONLY if passenger cancelled
         if ((norm === 'cancelled' || norm === 'canceled') && (!actorId || actorId !== me)) {
           this.sound.play('rideCancel');
         }
@@ -721,7 +765,7 @@ export class RideDetailComponent implements OnInit, OnDestroy {
     }
   }
 
-  private status(): string {
+  status(): string {
     return String(this.ride()?.status || '')
       .toLowerCase()
       .replace(/\s/g, '');
@@ -757,7 +801,8 @@ export class RideDetailComponent implements OnInit, OnDestroy {
   can(action: string): boolean {
     const s = this.status();
     if (action === 'cancel') {
-      return !['completed', 'cancelled', 'canceled'].includes(s);
+      // STRICT LOCK: Cancel forbidden once ride starts (inprogress)
+      return !['inprogress', 'completed', 'cancelled', 'canceled'].includes(s);
     }
     if (action === 'confirm') {
       return s === 'matched' || s === 'requested';
@@ -774,6 +819,26 @@ export class RideDetailComponent implements OnInit, OnDestroy {
 
   isCompleted(): boolean {
     return this.status() === 'completed';
+  }
+
+  completePassengerLeg(passengerUserId: string, passengerName: string): void {
+    const id = this.ride()?.id;
+    if (!id) return;
+    this.busy.set(true);
+    this.err.set('');
+    this.msg.set('');
+
+    this.http.post<any>(`${this.api}/rides/${id}/complete-passenger`, { passengerUserId }).subscribe({
+      next: (r) => {
+        this.busy.set(false);
+        this.msg.set(r?.message || `${passengerName} dropped off.`);
+        this.reload(String(id));
+      },
+      error: (e) => {
+        this.busy.set(false);
+        this.err.set(e.error?.message || 'Action failed');
+      }
+    });
   }
 
   act(action: string): void {

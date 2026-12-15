@@ -33,6 +33,12 @@ public class PaymentService : IPaymentService
     _config = config;
   }
 
+  private decimal MinimumRequiredBalance =>
+      _config.GetValue<decimal?>("WalletSettings:MinimumRequiredBalance") ?? 2000m;
+
+  private decimal CommissionRate =>
+      (_config.GetValue<decimal?>("WalletSettings:CommissionPercentage") ?? 5m) / 100m;
+
   public async Task<ApiResponse<FareBreakdownDto>> EstimateFareAsync(Guid rideId, Guid userId)
   {
     var ride = await LoadRide(rideId);
@@ -77,6 +83,21 @@ public class PaymentService : IPaymentService
     if (payee == userId)
       return ApiResponse<PaymentDto>.FailureResponse("Driver receives payment; passenger should pay.");
 
+    // Verify Passenger meets PKR 2,000 minimum wallet requirement
+    var paxWallet = await _db.Wallets.AsNoTracking().FirstOrDefaultAsync(w => w.UserId == userId);
+    if ((paxWallet?.Balance ?? 0m) < MinimumRequiredBalance)
+      return ApiResponse<PaymentDto>.FailureResponse(
+          $"Minimum PKR {MinimumRequiredBalance:N0} wallet balance is required for ride transactions.");
+
+    // Verify Driver meets PKR 2,000 minimum wallet requirement
+    if (payee.HasValue)
+    {
+      var drvWallet = await _db.Wallets.AsNoTracking().FirstOrDefaultAsync(w => w.UserId == payee.Value);
+      if ((drvWallet?.Balance ?? 0m) < MinimumRequiredBalance)
+        return ApiResponse<PaymentDto>.FailureResponse(
+            $"Driver wallet does not meet the minimum PKR {MinimumRequiredBalance:N0} requirement.");
+    }
+
     var payment = new PaymentEntity
     {
       Id = Guid.NewGuid(),
@@ -98,7 +119,7 @@ public class PaymentService : IPaymentService
     ride.FareAmount = fare.TotalFare;
     await _db.SaveChangesAsync();
 
-    // Cash + MockWallet → complete immediately (passenger confirms; driver is payee on record)
+    // Cash + MockWallet → complete immediately
     if (method == PaymentMethodType.MockWallet || method == PaymentMethodType.Cash)
       return await ProcessWithProviderAsync(payment);
 
@@ -188,7 +209,6 @@ public class PaymentService : IPaymentService
     dto.RequiresConfirmation = true;
     dto.MobileAccountMasked = masked;
 
-    // FYP demo: show OTP only when enabled (never enable in real production)
     var showOtp = string.Equals(
         _config["Payments:SimulationShowOtp"], "true", StringComparison.OrdinalIgnoreCase);
 
@@ -222,6 +242,8 @@ public class PaymentService : IPaymentService
       payment.ProviderReference = reference;
       payment.CompletedAt = DateTime.UtcNow;
       payment.FailureReason = null;
+
+      await SettleWalletsAfterRidePaymentAsync(payment);
     }
     else
     {
@@ -232,8 +254,75 @@ public class PaymentService : IPaymentService
     await _db.SaveChangesAsync();
 
     return ok
-        ? ApiResponse<PaymentDto>.SuccessResponse(Map(payment), "Payment completed.")
+        ? ApiResponse<PaymentDto>.SuccessResponse(Map(payment), "Payment completed & wallets settled.")
         : ApiResponse<PaymentDto>.FailureResponse(payment.FailureReason ?? "Payment failed.");
+  }
+
+  /// <summary>
+  /// Settles in-app wallets automatically without requiring personal EasyPaisa number sharing:
+  /// - Cash: Deducts 5% platform commission from Driver's wallet.
+  /// - In-App Wallet / Digital: Credits 95% net fare to Driver's wallet (5% platform fee retained).
+  /// </summary>
+  private async Task SettleWalletsAfterRidePaymentAsync(PaymentEntity payment)
+  {
+    if (!payment.PayeeUserId.HasValue || payment.Amount <= 0) return;
+
+    var driverWallet = await _db.Wallets.FirstOrDefaultAsync(w => w.UserId == payment.PayeeUserId.Value);
+    if (driverWallet == null)
+    {
+      driverWallet = new Wallet
+      {
+        Id = Guid.NewGuid(),
+        UserId = payment.PayeeUserId.Value,
+        Balance = 0m,
+        Currency = "PKR",
+        IsActive = true,
+        CreatedAt = DateTime.UtcNow
+      };
+      _db.Wallets.Add(driverWallet);
+    }
+
+    var commission = Math.Round(payment.Amount * CommissionRate, 2);
+
+    if (payment.Method == PaymentMethodType.Cash)
+    {
+      if (commission > 0)
+      {
+        driverWallet.Balance -= commission;
+        driverWallet.UpdatedAt = DateTime.UtcNow;
+        _db.WalletTransactions.Add(new WalletTransaction
+        {
+          Id = Guid.NewGuid(),
+          WalletId = driverWallet.Id,
+          Type = WalletTransactionType.Payment,
+          Amount = -commission,
+          BalanceAfter = driverWallet.Balance,
+          Description = $"5% platform commission on Cash ride (PKR {payment.Amount:N2})",
+          RelatedPaymentId = payment.Id,
+          RelatedRideId = payment.RideId,
+          CreatedAt = DateTime.UtcNow
+        });
+      }
+    }
+    else
+    {
+      // Digital / In-App Wallet: credit driver net payout (fare minus 5% fee)
+      var netDriverPayout = Math.Max(0m, payment.Amount - commission);
+      driverWallet.Balance += netDriverPayout;
+      driverWallet.UpdatedAt = DateTime.UtcNow;
+      _db.WalletTransactions.Add(new WalletTransaction
+      {
+        Id = Guid.NewGuid(),
+        WalletId = driverWallet.Id,
+        Type = WalletTransactionType.Deposit,
+        Amount = netDriverPayout,
+        BalanceAfter = driverWallet.Balance,
+        Description = $"In-app ride fare payout (PKR {payment.Amount:N2} - 5% fee)",
+        RelatedPaymentId = payment.Id,
+        RelatedRideId = payment.RideId,
+        CreatedAt = DateTime.UtcNow
+      });
+    }
   }
 
   private FareBreakdownDto BuildFare(Ride ride)
